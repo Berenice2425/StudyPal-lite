@@ -182,9 +182,9 @@ function StudyPalShell() {
     : [];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-blue-100 text-slate-900 flex flex-col md:flex-row">
       {/* Desktop Sidebar (240px) */}
-      <aside className="hidden md:flex md:flex-col md:w-60 md:shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen justify-between">
+      <aside className="hidden md:flex md:flex-col md:w-60 md:shrink-0 bg-blue-50 border-r border-blue-200/80 sticky top-0 h-screen justify-between">
         <div className="p-5 space-y-8">
           <button
             type="button"
@@ -205,7 +205,7 @@ function StudyPalShell() {
                   className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      : 'text-slate-700 hover:bg-blue-100/80 hover:text-slate-900'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -216,16 +216,16 @@ function StudyPalShell() {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
+        <div className="p-4 border-t border-blue-200/80 space-y-3">
           <button
             type="button"
             onClick={() => setShowVaultModal(true)}
-            className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+            className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-blue-100/80 rounded-lg transition-colors"
           >
             <HardDrive className="w-4 h-4 shrink-0" />
             <span>Campus Profile &amp; Backup</span>
           </button>
-          <p className="px-3 text-[11px] text-slate-400">
+          <p className="px-3 text-[11px] text-slate-500">
             GNU AGPLv3 · Local IndexedDB
           </p>
         </div>
@@ -234,7 +234,7 @@ function StudyPalShell() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
         {/* Top Bar (Scrolls on mobile to respect 15% sticky cap; sticky on desktop) */}
-        <header className="bg-white border-b border-slate-200 md:sticky md:top-0 z-30">
+        <header className="bg-blue-50/95 backdrop-blur-xs border-b border-blue-200/80 md:sticky md:top-0 z-30">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
             {/* Mobile Wordmark / Desktop Context */}
             <div className="flex items-center gap-3 min-w-0">
@@ -245,7 +245,7 @@ function StudyPalShell() {
               >
                 StudyPal
               </button>
-              <span className="hidden md:inline text-sm font-medium text-slate-500 truncate">
+              <span className="hidden md:inline text-sm font-medium text-slate-600 truncate">
                 {activeDeck
                   ? `Decks & Notes / ${activeDeck.courseCode}`
                   : NAV_ITEMS.find((i) => i.id === activeTab)?.label}
@@ -281,7 +281,7 @@ function StudyPalShell() {
                 type="button"
                 onClick={() => setShowVaultModal(true)}
                 aria-label="Open local data backup and campus profile"
-                className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+                className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 bg-white/70 border border-blue-200 rounded-lg hover:bg-blue-100/80"
               >
                 <HardDrive className="w-4 h-4" />
               </button>
@@ -291,7 +291,7 @@ function StudyPalShell() {
                 onClick={() => setShowSettingsModal(true)}
                 aria-label="Open app settings and custom AI key"
                 title="Settings & Custom AI Key"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 bg-white/70 border border-blue-200 rounded-lg hover:bg-blue-100/80 transition-colors"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -301,12 +301,12 @@ function StudyPalShell() {
                   type="button"
                   onClick={() => void signOutUser()}
                   title="Sign out"
-                  className="inline-flex items-center gap-2 px-3.5 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-3.5 min-h-[40px] text-xs font-medium text-slate-800 bg-blue-100/80 rounded-lg hover:bg-blue-200/70 transition-colors whitespace-nowrap shrink-0"
                 >
                   <span className="max-w-[100px] sm:max-w-[140px] truncate">
                     {user.displayName || user.email || 'Account'}
                   </span>
-                  <LogOut className="w-3.5 h-3.5 text-slate-500" />
+                  <LogOut className="w-3.5 h-3.5 text-slate-600" />
                 </button>
               ) : (
                 <button
@@ -424,7 +424,7 @@ function StudyPalShell() {
       {/* Mobile Fixed Bottom Navigation (4 Tabs, 64px high < 15% cap) */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center px-1"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-blue-50/95 backdrop-blur-md border-t border-blue-200/80 grid grid-cols-4 items-center px-1"
       >
         {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
           const isActive = activeTab === id;
@@ -447,7 +447,7 @@ function StudyPalShell() {
       {/* Data Ownership & Campus Profile Modal */}
       {showVaultModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-          <div className="bg-slate-50 border border-slate-200 rounded-t-2xl sm:rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-blue-100 border border-blue-200 rounded-t-2xl sm:rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
                 Campus Profile &amp; Data Ownership

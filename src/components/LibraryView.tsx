@@ -91,12 +91,12 @@ export function LibraryView({
   return (
     <div className="space-y-8">
       {/* Hero Header & Primary Metric Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 pb-6 border-b border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 pb-6 border-b border-blue-200">
         <div className="space-y-2 max-w-2xl">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
             Your Study Library
           </h1>
-          <p className="text-[15px] text-slate-600 leading-relaxed">
+          <p className="text-[15px] text-slate-700 leading-relaxed">
             All your saved study decks, notes, and review schedules are stored safely right on your device so you can study anytime, anywhere.
           </p>
         </div>
@@ -135,34 +135,34 @@ export function LibraryView({
       )}
 
       {/* Unboxed 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-slate-200">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-blue-200">
         <div>
-          <p className="text-xs font-medium text-slate-500">Cards Due for Smart Review</p>
+          <p className="text-xs font-medium text-slate-600">Cards Due for Smart Review</p>
           <p className="mt-1 text-2xl font-bold text-slate-900 font-mono-tabular">
             {metrics.dueCount}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">ready to practice</p>
+          <p className="mt-0.5 text-xs text-slate-600">ready to practice</p>
         </div>
         <div>
-          <p className="text-xs font-medium text-slate-500">Mastered Recall</p>
+          <p className="text-xs font-medium text-slate-600">Mastered Recall</p>
           <p className="mt-1 text-2xl font-bold text-emerald-700 font-mono-tabular">
             {metrics.masteredCount}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">long-term memory</p>
+          <p className="mt-0.5 text-xs text-slate-600">long-term memory</p>
         </div>
         <div>
-          <p className="text-xs font-medium text-slate-500">Exam Cram Mode Active</p>
+          <p className="text-xs font-medium text-slate-600">Exam Cram Mode Active</p>
           <p className="mt-1 text-2xl font-bold text-amber-700 font-mono-tabular">
             {metrics.urgentExams}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">tests in next 3 days</p>
+          <p className="mt-0.5 text-xs text-slate-600">tests in next 3 days</p>
         </div>
         <div>
-          <p className="text-xs font-medium text-slate-500">Active Decks</p>
+          <p className="text-xs font-medium text-slate-600">Active Decks</p>
           <p className="mt-1 text-2xl font-bold text-slate-900 font-mono-tabular">
             {metrics.totalDecks}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">saved offline</p>
+          <p className="mt-0.5 text-xs text-slate-600">saved offline</p>
         </div>
       </div>
 
@@ -175,11 +175,11 @@ export function LibraryView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search decks, course codes, or notes..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-600"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-blue-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-600"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-blue-200/60 rounded-lg overflow-x-auto">
           {courses.map((code) => (
             <button
               key={code}
