@@ -1,4 +1,4 @@
-# 🤝 Contributing to StudyPal
+# 🤝 Contributing to StudyPal-Lite
 
 Thank you for deciding to make **StudyPal** better for students everywhere!
 
