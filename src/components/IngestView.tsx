@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
+  Camera,
   CheckCircle2,
   FileText,
   Info,
   Loader2,
   Mic,
   ShieldAlert,
+  Sigma,
   Square,
   Upload,
+  X,
 } from 'lucide-react';
 import { createEmptyCard } from 'ts-fsrs';
 import { localDb } from '../lib/db.ts';
@@ -17,11 +21,12 @@ import {
   extractPdfPages,
   type SemanticChunk,
 } from '../lib/pdfExtractor.ts';
-import { checkExamIntegrity, type GeneratedStudyKitDTO } from '../shared/schemas.ts';
+import { checkExamIntegrity, type GeneratedStudyKitDTO, type StudyMode } from '../shared/schemas.ts';
 import {
   blobToBase64,
   generateStudyKitClient,
   generateStudyKitWithAudioClient,
+  generateStudyKitWithImageClient,
   transcribeAudioClient,
   getActiveGeminiApiKey,
 } from '../lib/geminiBrowser.ts';
@@ -35,7 +40,15 @@ interface IngestViewProps {
   onDeckCreated: (deckId: string) => Promise<void>;
 }
 
-type SourceTab = 'pdf' | 'text' | 'audio';
+type SourceTab = 'upload' | 'text' | 'audio';
+type UploadedFileKind = 'pdf' | 'docx' | 'image';
+
+interface ImageFileRecord {
+  file: File;
+  mimeType: string;
+  name: string;
+  previewUrl: string;
+}
 
 interface AudioFileRecord {
   blob: Blob;
@@ -57,16 +70,21 @@ export function IngestView({
   onOpenSettings,
   onDeckCreated,
 }: IngestViewProps) {
-  const [sourceTab, setSourceTab] = useState<SourceTab>('pdf');
+  const [sourceTab, setSourceTab] = useState<SourceTab>('upload');
   const [courseCode, setCourseCode] = useState('');
   const [titleHint, setTitleHint] = useState('');
   const [semester, setSemester] = useState('Fall 2026');
   const [examDate, setExamDate] = useState('');
-  const [inferenceMode, setInferenceMode] = useState<'standard' | 'stem_reasoning'>('standard');
+  const [studyMode, setStudyMode] = useState<StudyMode>('balanced');
 
-  // PDF extraction state
-  const [pdfName, setPdfName] = useState<string | null>(null);
+  // Upload / Snap Notes state (PDF, .docx, Image/Camera)
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [uploadedFileKind, setUploadedFileKind] = useState<UploadedFileKind | null>(null);
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<number | null>(null);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [imageFileState, setImageFileState] = useState<ImageFileRecord | null>(null);
+  const imagePreviewUrlRef = useRef<string | null>(null);
   const [extractedChunks, setExtractedChunks] = useState<SemanticChunk[]>([]);
 
   // Text & Voice transcript state
@@ -118,6 +136,10 @@ export function IngestView({
           // ignore
         }
       }
+      if (imagePreviewUrlRef.current) {
+        URL.revokeObjectURL(imagePreviewUrlRef.current);
+        imagePreviewUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -127,11 +149,27 @@ export function IngestView({
   const [guidanceNote, setGuidanceNote] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  const handlePdfFile = async (file: File) => {
+  const clearUploadedNote = () => {
+    if (imagePreviewUrlRef.current) {
+      URL.revokeObjectURL(imagePreviewUrlRef.current);
+      imagePreviewUrlRef.current = null;
+    }
+    setUploadedFileName(null);
+    setUploadedFileKind(null);
+    setImageFileState(null);
+    setExtractedChunks([]);
+    setPdfProgress(null);
+    setOcrProgress(null);
+    setOcrRunning(false);
+    setStatusNote(null);
     setGuidanceNote(null);
     setIntegrityWarning(null);
-    setStatusNote(null);
-    setPdfName(file.name);
+  };
+
+  const handlePdfFile = async (file: File) => {
+    clearUploadedNote();
+    setUploadedFileName(file.name);
+    setUploadedFileKind('pdf');
     if (!titleHint) {
       setTitleHint(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
     }
@@ -161,6 +199,140 @@ export function IngestView({
     } finally {
       setPdfProgress(null);
     }
+  };
+
+  const handleDocxFile = async (file: File) => {
+    clearUploadedNote();
+    setUploadedFileName(file.name);
+    setUploadedFileKind('docx');
+    if (!titleHint) {
+      setTitleHint(file.name.replace(/\.docx$/i, '').replace(/[_-]+/g, ' '));
+    }
+    try {
+      const { default: mammoth } = await import('mammoth');
+      const arrayBuffer = await file.arrayBuffer();
+      const result = await mammoth.extractRawText({ arrayBuffer });
+      const rawDocxText = (result?.value || '').trim();
+      if (!rawDocxText) {
+        setGuidanceNote('No readable text found in this Word (.docx) document.');
+        setExtractedChunks([]);
+        return;
+      }
+      const integrity = checkExamIntegrity(rawDocxText);
+      if (!integrity.allowed) {
+        setIntegrityWarning(integrity.reason || 'Blocked by Academic Integrity Filter.');
+        setExtractedChunks([]);
+        return;
+      }
+      const chunks = chunkPlainText(rawDocxText);
+      setExtractedChunks(chunks);
+      setStatusNote(
+        `Extracted Word document locally in your browser into ${chunks.length} context-preserving chunk${chunks.length === 1 ? '' : 's'}.`
+      );
+    } catch (err) {
+      setGuidanceNote(err instanceof Error ? err.message : 'Failed to parse Word (.docx) document locally.');
+    }
+  };
+
+  const runOcrOnImage = async (file: File): Promise<SemanticChunk[]> => {
+    setOcrRunning(true);
+    setOcrProgress(0);
+    try {
+      const { default: Tesseract } = await import('tesseract.js');
+      const result = await Tesseract.recognize(file, 'eng', {
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setOcrProgress(Math.round(m.progress * 100));
+          }
+        },
+      });
+      const text = (result?.data?.text || '').trim();
+      return text ? chunkPlainText(text) : [];
+    } finally {
+      setOcrRunning(false);
+      setOcrProgress(null);
+    }
+  };
+
+  const handleImageFile = async (file: File) => {
+    clearUploadedNote();
+    const previewUrl = URL.createObjectURL(file);
+    imagePreviewUrlRef.current = previewUrl;
+    const mimeType = file.type || 'image/jpeg';
+
+    setUploadedFileName(file.name);
+    setUploadedFileKind('image');
+    setImageFileState({
+      file,
+      mimeType,
+      name: file.name,
+      previewUrl,
+    });
+
+    if (!titleHint) {
+      setTitleHint(file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+    }
+
+    const activeKey = !offlineMode ? getActiveGeminiApiKey() : '';
+    if (activeKey) {
+      setExtractedChunks([]);
+      setStatusNote(
+        'Note photo attached! Click "Generate Grounded Study Kit" to read handwriting & equations with Gemini.'
+      );
+      return;
+    }
+
+    // No Gemini key saved or offline mode -> run browser OCR via Tesseract.js
+    setStatusNote('Running browser OCR on your note photo...');
+    try {
+      const chunks = await runOcrOnImage(file);
+      if (chunks.length === 0) {
+        setGuidanceNote(
+          'Browser OCR could not extract enough readable text from this photo. Try retaking a brighter photo, pasting notes in Lecture Text, or adding a Gemini key in Settings ⚙️.'
+        );
+        setStatusNote(null);
+        return;
+      }
+      const fullText = chunks.map((c) => c.text).join('\n');
+      const integrity = checkExamIntegrity(fullText);
+      if (!integrity.allowed) {
+        setIntegrityWarning(integrity.reason || 'Blocked by Academic Integrity Filter.');
+        setExtractedChunks([]);
+        return;
+      }
+      setExtractedChunks(chunks);
+      setStatusNote(
+        `Extracted handwritten/printed text via browser OCR (${chunks.length} section${chunks.length === 1 ? '' : 's'}). Click "Generate Grounded Study Kit" below!`
+      );
+    } catch (err) {
+      setGuidanceNote(
+        err instanceof Error ? err.message : 'Browser OCR failed to read this photo.'
+      );
+      setStatusNote(null);
+    }
+  };
+
+  const handleUploadOrSnapFile = async (file: File) => {
+    const lowerName = file.name.toLowerCase();
+    if (file.type === 'application/pdf' || lowerName.endsWith('.pdf')) {
+      await handlePdfFile(file);
+      return;
+    }
+    if (
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      lowerName.endsWith('.docx')
+    ) {
+      await handleDocxFile(file);
+      return;
+    }
+    if (
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(lowerName)
+    ) {
+      await handleImageFile(file);
+      return;
+    }
+    setGuidanceNote('Unsupported file format. Please upload a PDF, Word (.docx), or note image.');
   };
 
   const processAudioBlob = async (blob: Blob, name = 'Lecture Recording', durationSeconds?: number) => {
@@ -428,15 +600,24 @@ export function IngestView({
 
     const hasAudioFile = sourceTab === 'audio' && Boolean(audioFileState?.blob);
     const hasVoiceTranscript = sourceTab === 'audio' && Boolean(voiceTranscript.trim());
+    const hasUploadedImage = sourceTab === 'upload' && uploadedFileKind === 'image' && Boolean(imageFileState);
 
     if (sourceTab === 'audio') {
       if (!hasAudioFile && !hasVoiceTranscript) {
         setGuidanceNote('Please record/upload lecture audio or paste a voice transcript.');
         return;
       }
-    } else if (sourceTab === 'pdf') {
-      if (extractedChunks.length === 0) {
-        setGuidanceNote('Please drop or choose a lecture PDF first.');
+    } else if (sourceTab === 'upload') {
+      const activeKeyForValidation = !offlineMode ? getActiveGeminiApiKey() : '';
+      if (hasUploadedImage) {
+        if (!activeKeyForValidation && extractedChunks.length === 0) {
+          setGuidanceNote(
+            'No readable text was detected in this photo. Please try a clearer photo, paste notes in Lecture Text, or add a Gemini key in Settings ⚙️.'
+          );
+          return;
+        }
+      } else if (extractedChunks.length === 0) {
+        setGuidanceNote('Please upload a PDF, Word doc (.docx), or snap a photo of handwritten notes first.');
         return;
       }
     } else if (sourceTab === 'text') {
@@ -446,8 +627,8 @@ export function IngestView({
       }
     }
 
-    const textChunks: SemanticChunk[] =
-      sourceTab === 'pdf'
+    let textChunks: SemanticChunk[] =
+      sourceTab === 'upload'
         ? extractedChunks
         : sourceTab === 'text'
         ? chunkPlainText(rawText)
@@ -463,10 +644,12 @@ export function IngestView({
           ];
 
     const combined = textChunks.map((c) => c.text).join('\n');
-    const localIntegrity = checkExamIntegrity(combined);
-    if (!localIntegrity.allowed) {
-      setIntegrityWarning(localIntegrity.reason || 'Blocked by Academic Integrity Filter.');
-      return;
+    if (combined.trim()) {
+      const localIntegrity = checkExamIntegrity(combined);
+      if (!localIntegrity.allowed) {
+        setIntegrityWarning(localIntegrity.reason || 'Blocked by Academic Integrity Filter.');
+        return;
+      }
     }
 
     setGenerating(true);
@@ -485,21 +668,30 @@ export function IngestView({
         apiFallbackReason = 'No Gemini API key saved';
       } else {
         try {
-          if (sourceTab === 'audio' && hasAudioFile && audioFileState && !hasVoiceTranscript) {
+          if (hasUploadedImage && imageFileState) {
+            const base64Image = await blobToBase64(imageFileState.file);
+            studyKit = await generateStudyKitWithImageClient(
+              base64Image,
+              imageFileState.mimeType,
+              titleHint.trim() || undefined,
+              courseCode.trim() ? courseCode.trim().toUpperCase() : undefined,
+              studyMode
+            );
+          } else if (sourceTab === 'audio' && hasAudioFile && audioFileState && !hasVoiceTranscript) {
             const base64Audio = await blobToBase64(audioFileState.blob);
             studyKit = await generateStudyKitWithAudioClient(
               base64Audio,
               audioFileState.mimeType,
               titleHint.trim() || undefined,
               courseCode.trim() ? courseCode.trim().toUpperCase() : undefined,
-              inferenceMode
+              studyMode
             );
           } else {
             studyKit = await generateStudyKitClient(
               textChunks.slice(0, 12),
               titleHint.trim() || undefined,
               courseCode.trim() ? courseCode.trim().toUpperCase() : undefined,
-              inferenceMode
+              studyMode
             );
           }
         } catch (apiErr) {
@@ -511,11 +703,23 @@ export function IngestView({
 
       if (!studyKit) {
         usedFallback = true;
+        // If Gemini Vision failed on a snapped image and OCR wasn't run yet, extract text with Tesseract.js now
+        if (hasUploadedImage && imageFileState && textChunks.length === 0) {
+          try {
+            const ocrChunks = await runOcrOnImage(imageFileState.file);
+            if (ocrChunks.length > 0) {
+              textChunks = ocrChunks;
+              setExtractedChunks(ocrChunks);
+            }
+          } catch (ocrErr) {
+            console.warn('Backup OCR on image failed:', ocrErr);
+          }
+        }
         studyKit = generateFallbackStudyKit(
           textChunks,
           titleHint.trim() || undefined,
           courseCode.trim() ? courseCode.trim().toUpperCase() : undefined,
-          inferenceMode
+          studyMode
         );
       }
 
@@ -535,7 +739,7 @@ export function IngestView({
         semester: semester.trim() || 'Fall 2026',
         markdownNotes: studyKit.markdown_guide || '',
         examDate: examDate ? new Date(`${examDate}T09:00:00`).toISOString() : undefined,
-        sourceType: sourceTab === 'pdf' ? 'pdf' : sourceTab === 'audio' ? 'audio' : 'notes',
+        sourceType: sourceTab === 'audio' ? 'audio' : uploadedFileKind === 'pdf' ? 'pdf' : 'notes',
         cachedHit: false,
         generatedOfflineFallback: usedFallback,
         aiFallbackReason: usedFallback ? apiFallbackReason : undefined,
@@ -587,7 +791,7 @@ export function IngestView({
         textChunks,
         titleHint.trim() || undefined,
         courseCode.trim() ? courseCode.trim().toUpperCase() : undefined,
-        inferenceMode
+        studyMode
       );
       const finalCourseCode = (courseCode.trim() || fallbackKit.suggested_course_code || 'GEN-101').toUpperCase();
 
@@ -599,7 +803,7 @@ export function IngestView({
         semester: semester.trim() || 'Fall 2026',
         markdownNotes: fallbackKit.markdown_guide,
         examDate: examDate ? new Date(`${examDate}T09:00:00`).toISOString() : undefined,
-        sourceType: sourceTab === 'pdf' ? 'pdf' : sourceTab === 'audio' ? 'audio' : 'notes',
+        sourceType: sourceTab === 'audio' ? 'audio' : uploadedFileKind === 'pdf' ? 'pdf' : 'notes',
         cachedHit: false,
         generatedOfflineFallback: true,
         aiFallbackReason: safeguardReason,
@@ -648,7 +852,7 @@ export function IngestView({
           Study Kit Generator
         </h1>
         <p className="text-[15px] text-slate-600">
-          Drop a lecture PDF, paste class notes, or record a voice transcript. Every study guide (with LaTeX math), 15–25 flashcards, and 10 quiz questions are strictly grounded in your material and saved offline automatically.
+          Upload a PDF or Word doc (.docx), snap handwritten notes, paste class text, or record a voice transcript. Every study guide (with KaTeX math), 15–25 flashcards, and 10 quiz questions are strictly grounded in your material and saved offline automatically.
         </p>
       </div>
 
@@ -659,7 +863,7 @@ export function IngestView({
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               {(
                 [
-                  { id: 'pdf', label: 'PDF Upload', icon: Upload },
+                  { id: 'upload', label: 'Upload / Snap Notes', icon: Upload },
                   { id: 'text', label: 'Lecture Text', icon: FileText },
                   { id: 'audio', label: 'Voice / Transcript', icon: Mic },
                 ] as const
@@ -680,72 +884,160 @@ export function IngestView({
               ))}
             </div>
 
-            {!offlineMode && (
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setInferenceMode('standard')}
-                  className={`px-3 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    inferenceMode === 'standard'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Balanced Study Kit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInferenceMode('stem_reasoning')}
-                  className={`px-3 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    inferenceMode === 'stem_reasoning'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Math & Science Formulas
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
+              <button
+                type="button"
+                aria-pressed={studyMode === 'balanced'}
+                onClick={() => setStudyMode('balanced')}
+                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  studyMode === 'balanced'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Balanced Study Kit
+              </button>
+              <button
+                type="button"
+                aria-pressed={studyMode === 'math_science'}
+                onClick={() => setStudyMode('math_science')}
+                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  studyMode === 'math_science'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <Sigma className="w-3.5 h-3.5" />
+                Math &amp; Science Formulas
+              </button>
+            </div>
           </div>
 
-          {/* Input Option 1: PDF Drag-and-Drop */}
-          {sourceTab === 'pdf' && (
+          {studyMode === 'math_science' && (
+            <div className="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2">
+              <Sigma className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+              <span>
+                <strong className="font-semibold text-slate-900">Math &amp; Science Formulas Mode:</strong>{' '}
+                Prioritizes equations, laws, theorems, units, chemical formulas, and calculation flashcards rendered with KaTeX notation.
+              </span>
+            </div>
+          )}
+
+          {/* Input Option 1: Upload / Snap Notes (PDF, Word .docx, Photo / Camera) */}
+          {sourceTab === 'upload' && (
             <div
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
                 const file = e.dataTransfer.files?.[0];
-                if (file && file.type === 'application/pdf') {
-                  void handlePdfFile(file);
+                if (file) {
+                  void handleUploadOrSnapFile(file);
                 }
               }}
-              className="border border-dashed border-slate-300 rounded-xl p-8 text-center space-y-3 bg-slate-50/70"
+              className="border border-dashed border-slate-300 rounded-xl p-6 sm:p-8 text-center space-y-4 bg-slate-50/70"
             >
-              <Upload className="w-6 h-6 text-slate-500 mx-auto" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-900">
-                  {pdfName ? pdfName : 'Drag & drop a lecture PDF here, or choose a file'}
-                </p>
-                <p className="text-xs text-slate-500">
-                  Your PDF is processed privately right on your device.
-                </p>
+              {imageFileState ? (
+                <div className="flex flex-col items-center gap-3">
+                  <div className="relative inline-block">
+                    <img
+                      src={imageFileState.previewUrl}
+                      alt="Snapped handwritten note preview"
+                      className="w-28 h-28 object-cover rounded-lg border border-slate-200 shadow-xs bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={clearUploadedNote}
+                      aria-label="Remove uploaded file or photo"
+                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center hover:bg-slate-700 shadow-xs cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-sm font-medium text-slate-900">{uploadedFileName}</p>
+                </div>
+              ) : (
+                <>
+                  <Upload className="w-6 h-6 text-slate-500 mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-slate-900">
+                      {uploadedFileName
+                        ? uploadedFileName
+                        : 'Drag & drop a PDF, Word doc (.docx), or note photo'}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Drop a PDF, Word doc (.docx), or snap a photo of handwritten notes — processed privately on your device.
+                    </p>
+                  </div>
+                </>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <label className="inline-flex items-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-slate-500" />
+                  Choose File (.pdf, .docx, image)
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        void handleUploadOrSnapFile(file);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+
+                <label className="inline-flex items-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  📷 Snap Handwritten Note
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        void handleUploadOrSnapFile(file);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+
+                {uploadedFileName && !imageFileState && (
+                  <button
+                    type="button"
+                    onClick={clearUploadedNote}
+                    className="text-xs text-slate-500 hover:text-slate-900 underline px-2 cursor-pointer"
+                  >
+                    Clear file
+                  </button>
+                )}
               </div>
-              <label className="inline-flex items-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-                Choose PDF File
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handlePdfFile(file);
-                  }}
-                />
-              </label>
+
               {pdfProgress && (
                 <p className="text-xs font-mono-tabular text-sky-700">
                   Extracting page {pdfProgress.current} of {pdfProgress.total}...
                 </p>
+              )}
+
+              {ocrRunning && (
+                <div className="max-w-xs mx-auto space-y-1.5 pt-1">
+                  <p className="inline-flex items-center gap-2 text-xs font-mono-tabular text-sky-700">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Running browser OCR... {ocrProgress ?? 0}%
+                  </p>
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-sky-600 transition-all duration-150"
+                      style={{ width: `${ocrProgress ?? 0}%` }}
+                    />
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -956,12 +1248,12 @@ export function IngestView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
             <span className="text-xs text-slate-500">
               {offlineMode
-                ? 'Offline Mode: saves Markdown & section cards directly to IndexedDB'
-                : 'Gemini Flash · Academic Integrity Filter · 15–25 Cards & 10-Q Quiz'}
+                ? `Offline Mode (${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'}) · Saved to IndexedDB`
+                : `${studyMode === 'math_science' ? 'Math & Science Formulas Mode (KaTeX)' : 'Balanced Study Kit'} · 15–25 Cards & 10-Q Quiz`}
             </span>
             <button
               type="submit"
-              disabled={generating || transcribing || (isRecording && !voiceTranscript.trim())}
+              disabled={generating || transcribing || ocrRunning || (isRecording && !voiceTranscript.trim())}
               className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] text-sm font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
             >
               {generating && <Loader2 className="w-4 h-4 animate-spin" />}

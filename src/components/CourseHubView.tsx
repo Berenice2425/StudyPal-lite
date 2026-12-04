@@ -40,7 +40,7 @@ import {
   type PreferredCurrency,
   type SharedDeck,
 } from '../lib/firebase.ts';
-import { MarkdownRenderer } from './MarkdownRenderer.tsx';
+import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
 import { qualityCheckClient, getActiveGeminiApiKey, safeResponseJson } from '../lib/geminiBrowser.ts';
 
 interface CourseHubViewProps {
@@ -771,8 +771,12 @@ export function CourseHubView({
                     <h3 className="text-xs font-semibold text-slate-500">Sample Flashcards</h3>
                     {previewDeck.cards.slice(0, 4).map((c, i) => (
                       <div key={i} className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
-                        <p className="text-sm font-semibold text-slate-900">{c.front}</p>
-                        <p className="text-xs text-slate-600">{c.back}</p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          <InlineFormattedText text={c.front} />
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          <InlineFormattedText text={c.back} />
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -859,7 +863,7 @@ export function CourseHubView({
                       )}
                     </div>
                     <h3 className="text-sm font-semibold text-slate-900 leading-snug">
-                      {q.title}
+                      <InlineFormattedText text={q.title} />
                     </h3>
                     <div className="flex items-center justify-between text-xs text-slate-500">
                       <span>{q.authorName}</span>
@@ -926,7 +930,7 @@ export function CourseHubView({
                     </div>
                   </div>
                   <h2 className="text-xl font-bold text-slate-900">
-                    {selectedQuestion.title}
+                    <InlineFormattedText text={selectedQuestion.title} />
                   </h2>
                   <MarkdownRenderer content={selectedQuestion.bodyMarkdown} />
                   <p className="text-xs text-slate-500">
@@ -1046,7 +1050,7 @@ export function CourseHubView({
 
                           <MarkdownRenderer content={ans.bodyMarkdown} />
                           <p className="text-[11px] text-slate-500">
-                            Rubric Evaluation: {ans.aiFeedback}
+                            Rubric Evaluation: <InlineFormattedText text={ans.aiFeedback} />
                           </p>
                         </div>
                       );

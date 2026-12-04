@@ -807,14 +807,14 @@ export function StudyWorkspace({
                   }`}
                 >
                   {/* Front Face */}
-                  <div className="absolute inset-0 backface-hidden bg-white border border-slate-200 rounded-xl p-8 flex flex-col justify-between">
+                  <div className="absolute inset-0 backface-hidden bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-between overflow-y-auto">
                     <span className="text-xs font-medium text-slate-400">
                       Prompt · Click or press Space to reveal
                     </span>
-                    <div className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed text-center my-auto px-4">
+                    <div className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed text-center my-auto px-2 sm:px-4 max-w-full overflow-x-auto">
                       <InlineFormattedText text={activeCard.front} />
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center justify-between text-xs text-slate-400 pt-2">
                       <span className="truncate max-w-[260px]">
                         Source: {activeCard.sourceReference || `Slide ${activeCard.sourcePage}`}
                       </span>
@@ -823,14 +823,14 @@ export function StudyWorkspace({
                   </div>
 
                   {/* Back Face */}
-                  <div className="absolute inset-0 backface-hidden rotate-y-180 bg-slate-900 text-slate-50 border border-slate-800 rounded-xl p-8 flex flex-col justify-between">
+                  <div className="absolute inset-0 backface-hidden rotate-y-180 bg-slate-900 text-slate-50 border border-slate-800 rounded-xl p-6 sm:p-8 flex flex-col justify-between overflow-y-auto">
                     <span className="text-xs font-medium text-slate-400 truncate">
                       Verified Answer · {activeCard.sourceReference || `Slide ${activeCard.sourcePage}`}
                     </span>
-                    <div className="text-base sm:text-lg text-slate-100 leading-relaxed text-center my-auto px-4">
+                    <div className="text-base sm:text-lg text-slate-100 leading-relaxed text-center my-auto px-2 sm:px-4 max-w-full overflow-x-auto">
                       <InlineFormattedText text={activeCard.back} />
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center justify-between text-xs text-slate-400 pt-2">
                       <span>Rate your recall below (keys 1–4)</span>
                       <span className="font-mono-tabular">
                         Stability: {activeCard.fsrsCard.stability.toFixed(1)}d

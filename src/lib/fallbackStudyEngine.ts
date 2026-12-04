@@ -2,6 +2,7 @@ import type {
   GeneratedStudyKitDTO,
   StudyCardDTO,
   QuizQuestionDTO,
+  StudyMode,
 } from '../shared/schemas';
 
 interface CleanedSegment {
@@ -15,6 +16,7 @@ interface ExtractedConcept {
   term: string;
   question: string;
   answer: string;
+  formulaExpr?: string;
   pageNumber: number;
   topic: string;
   category: 'definition' | 'formula' | 'process' | 'concept';
@@ -190,6 +192,223 @@ function isValidConceptTerm(term: string): boolean {
   }
   const wordCount = term.split(/\s+/).length;
   return wordCount <= 7;
+}
+
+const MATH_SYMBOL_RE = /[=≈≠≤≥∝→⇌∑∫√Δ∂λθωπ±×÷]/;
+const EXPONENT_OR_SUBSCRIPT_RE =
+  /[A-Za-z0-9)]\s*\^\s*\{?-?[A-Za-z0-9]+\}?|\b[A-Za-z]{1,2}_\{?[A-Za-z0-9]+\}?/;
+const CHEMICAL_FORMULA_RE =
+  /\b(?:H2O|CO2|O2|N2|H2|CH4|NH3|H2SO4|HCl|NaOH|NaCl|C6H12O6|CaCO3|NO2|SO2|ATP|ADP|NADH|NAD\+|FADH2|[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)+)\b/;
+const SCIENTIFIC_UNIT_RE =
+  /\b(?:m\/s(?:\^2|²)?|km\/h|kg\s*[·*]\s*m\/s(?:\^2|²)?|kJ\/mol|J\/mol|mol\/L|N\/m(?:\^2|²)?|W\/m(?:\^2|²)?|Hz|kHz|MHz|kPa|MPa|atm|eV|MeV|Ω|mol)\b/;
+const FORMULA_KEYWORD_RE =
+  /\b(?:equation|formula|law|theorem|principle|identity|constant|rate\s+law|equilibrium|reaction|stoichiometry|derivative|integral|momentum|kinetic\s+energy|potential\s+energy|ohm'?s\s+law|newton'?s|ideal\s+gas|boyle'?s|charles'?s|pythagorean|quadratic|enthalpy|entropy|gibbs)\b/i;
+
+function hasMathOrFormulaSignal(line: string): boolean {
+  if (!line || line.length < 6) return false;
+  if (MATH_SYMBOL_RE.test(line)) return true;
+  if (EXPONENT_OR_SUBSCRIPT_RE.test(line)) return true;
+  if (CHEMICAL_FORMULA_RE.test(line)) return true;
+  if (SCIENTIFIC_UNIT_RE.test(line)) return true;
+  return FORMULA_KEYWORD_RE.test(line) && /\d|[A-Z]\s*=|\bwhere\b/i.test(line);
+}
+
+/**
+ * Formats bare formulas, chemical compounds, arrows, and powers into clean KaTeX-ready LaTeX
+ * while preserving any existing $...$ math delimiters.
+ */
+function toLatexExpression(expr: string): string {
+  let out = expr.trim();
+  // Strip outer $ if already wrapped
+  if (out.startsWith('$$') && out.endsWith('$$')) {
+    out = out.slice(2, -2).trim();
+  } else if (out.startsWith('$') && out.endsWith('$')) {
+    out = out.slice(1, -1).trim();
+  }
+
+  out = out
+    .replace(/→/g, '\\rightarrow ')
+    .replace(/->/g, '\\rightarrow ')
+    .replace(/⇌/g, '\\rightleftharpoons ')
+    .replace(/≈/g, '\\approx ')
+    .replace(/≠/g, '\\neq ')
+    .replace(/≤/g, '\\leq ')
+    .replace(/≥/g, '\\geq ')
+    .replace(/∝/g, '\\propto ')
+    .replace(/∑/g, '\\sum ')
+    .replace(/∫/g, '\\int ')
+    .replace(/√\(([^)]+)\)/g, '\\sqrt{$1}')
+    .replace(/√([A-Za-z0-9]+)/g, '\\sqrt{$1}')
+    .replace(/Δ/g, '\\Delta ')
+    .replace(/∂/g, '\\partial ')
+    .replace(/λ/g, '\\lambda ')
+    .replace(/θ/g, '\\theta ')
+    .replace(/ω/g, '\\omega ')
+    .replace(/π/g, '\\pi ')
+    .replace(/±/g, '\\pm ')
+    .replace(/×/g, '\\times ')
+    .replace(/÷/g, '\\div ')
+    .replace(/·/g, '\\cdot ')
+    .replace(/\b1\/2\b/g, '\\frac{1}{2}')
+    .replace(/\^(\-?[A-Za-z0-9]+)/g, '^{$1}')
+    // Format chemical digits like H2O -> H_2O inside math expression
+    .replace(/\b([A-Z][a-z]?)(\d+)/g, '$1_{$2}')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return out;
+}
+
+function formatInlineMathInSentence(text: string): string {
+  if (/\$[^$]+\$/.test(text)) return text;
+
+  // Format standalone chemical tokens and exponent tokens cleanly for KaTeX
+  return text
+    .replace(
+      /\b(H2O|CO2|O2|N2|H2|CH4|NH3|H2SO4|HCl|NaOH|NaCl|C6H12O6|CaCO3|NO2|SO2|FADH2)\b/g,
+      (chem) => `$${chem.replace(/(\d+)/g, '_$1')}$`
+    )
+    .replace(
+      /\b([A-Za-z0-9]+\^(?:\{[^}]+\}|-?[A-Za-z0-9]+))\b/g,
+      (pow) => `$${pow.replace(/\^(-?[A-Za-z0-9]+)/, '^{$1}')}$`
+    );
+}
+
+/**
+ * Extracts explicit equations, laws, theorems, chemical reactions, and variable definitions
+ * from lecture segments so Math & Science Formulas mode produces high-yield formula cards.
+ */
+function extractFormulaConceptsFromSegments(segments: CleanedSegment[]): ExtractedConcept[] {
+  const concepts: ExtractedConcept[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushFormula = (concept: ExtractedConcept) => {
+    const cleanTerm = cleanPhrase(concept.term);
+    const cleanAnswer = concept.answer.trim();
+    if (!cleanTerm || cleanTerm.length < 3 || cleanAnswer.length < 10) return;
+    const key = `${cleanTerm.toLowerCase()}::${(concept.formulaExpr || cleanAnswer).toLowerCase().slice(0, 60)}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    concepts.push({
+      ...concept,
+      term: cleanTerm,
+      answer: cleanAnswer,
+      category: 'formula',
+    });
+  };
+
+  for (const seg of segments) {
+    const candidateLines = seg.bullets.flatMap((b) =>
+      b.split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map((s) => s.trim())
+    );
+
+    for (const line of candidateLines) {
+      if (line.length < 8 || BOILERPLATE_SENTENCE_RE.test(line)) continue;
+      if (!hasMathOrFormulaSignal(line)) continue;
+
+      // Pattern 1: "Named Law / Formula: equation (where ...)"
+      const namedColonMatch = line.match(
+        /^([A-Za-z0-9''\s()-]{3,52})\s*:\s*(.{3,220})$/
+      );
+      if (namedColonMatch && MATH_SYMBOL_RE.test(namedColonMatch[2])) {
+        const conceptName = cleanPhrase(namedColonMatch[1]);
+        const rhsBody = namedColonMatch[2].trim();
+        // Split equation part from "where ..." / "with ..." explanation if present
+        const whereSplit = rhsBody.match(/^(.{3,95}?)(?:\s*[,;(]\s*(?:where|with|in\s+units|measured\s+in)\b(.+))?$/i);
+        const rawEq = (whereSplit?.[1] || rhsBody).replace(/[.;,]+$/, '').trim();
+        const varNote = whereSplit?.[2] ? `Where ${cleanPhrase(whereSplit[2])}.` : '';
+        const latexEq = toLatexExpression(rawEq);
+
+        pushFormula({
+          term: conceptName,
+          formulaExpr: `$${latexEq}$`,
+          question: `Formula / Law for ${conceptName}`,
+          answer: varNote ? `$$${latexEq}$$\n${varNote}` : `$$${latexEq}$$ — ${formatInlineMathInSentence(rhsBody)}`,
+          pageNumber: seg.pageNumber,
+          topic: seg.topic,
+          category: 'formula',
+        });
+        continue;
+      }
+
+      // Pattern 2: "Concept (equation)" e.g. "Ideal Gas Law (PV = nRT)" or "Ohm's Law (V = IR)"
+      const parenFormulaMatch = line.match(
+        /\b([A-Za-z][A-Za-z0-9''\s-]{3,42}?)\s*\(([^()]{3,75}[=≈→⇌][^()]{1,75})\)/
+      );
+      if (parenFormulaMatch) {
+        const conceptName = cleanPhrase(parenFormulaMatch[1]);
+        const rawEq = parenFormulaMatch[2].trim();
+        const latexEq = toLatexExpression(rawEq);
+        pushFormula({
+          term: conceptName,
+          formulaExpr: `$${latexEq}$`,
+          question: `Formula / Law for ${conceptName}`,
+          answer: `$$${latexEq}$$\n${formatInlineMathInSentence(line)}`,
+          pageNumber: seg.pageNumber,
+          topic: seg.topic,
+          category: 'formula',
+        });
+        continue;
+      }
+
+      // Pattern 3: Chemical or mathematical equation anywhere in sentence: "LHS = RHS" or "A + B -> C"
+      const eqInlineMatch = line.match(
+        /^(.*?\b(?:for|is\s+given\s+by|defined\s+as|states\s+that|expressed\s+as|formula\s+is)\s+)?([A-Za-z0-9Δ∑∫√_()^{}\s+\-*/·×]{1,42}\s*(?:=|≈|∝|→|->|⇌)\s*[A-Za-z0-9Δ∑∫√_()^{}\s+\-*/·×.,]{1,80})(.*)$/i
+      );
+      if (eqInlineMatch && eqInlineMatch[2].trim().length >= 5) {
+        const prefixText = cleanPhrase(eqInlineMatch[1] || '');
+        const rawEq = eqInlineMatch[2].replace(/[.,;]+$/, '').trim();
+        const suffixText = cleanPhrase(eqInlineMatch[3] || '');
+        const latexEq = toLatexExpression(rawEq);
+
+        // Derive meaningful concept name from prefix or LHS
+        const lhsLabel = cleanPhrase(rawEq.split(/=|≈|∝|→|->|⇌/)[0] || '');
+        let conceptName = seg.topic;
+        if (prefixText.length >= 4 && prefixText.length <= 48) {
+          conceptName = prefixText
+            .replace(/\b(?:is\s+given\s+by|defined\s+as|states\s+that|expressed\s+as|formula\s+is|for)\b/gi, '')
+            .trim();
+        } else if (lhsLabel.length >= 2 && lhsLabel.length <= 32 && !/^\d+$/.test(lhsLabel)) {
+          conceptName = `${lhsLabel} (${seg.topic})`;
+        }
+        if (!conceptName || conceptName.length < 3) conceptName = seg.topic;
+
+        const details = suffixText
+          ? formatInlineMathInSentence(suffixText)
+          : formatInlineMathInSentence(line);
+
+        pushFormula({
+          term: conceptName,
+          formulaExpr: `$${latexEq}$`,
+          question: `Formula / Law for ${conceptName}`,
+          answer: `$$${latexEq}$$\n${details}`,
+          pageNumber: seg.pageNumber,
+          topic: seg.topic,
+          category: 'formula',
+        });
+        continue;
+      }
+
+      // Pattern 4: Named Law / Theorem / Principle / Unit rule without explicit '='
+      const lawMatch = line.match(
+        /^(?:The\s+)?([A-Za-z0-9''\s-]{3,48}?(?:Law|Theorem|Principle|Equation|Formula|Constant|Rule|Effect|Cycle|Unit))\b[:\s]+(.{14,260})$/i
+      );
+      if (lawMatch) {
+        const lawName = cleanPhrase(lawMatch[1]);
+        const formattedBody = formatInlineMathInSentence(line);
+        pushFormula({
+          term: lawName,
+          question: `Formula / Law for ${lawName}`,
+          answer: formattedBody,
+          pageNumber: seg.pageNumber,
+          topic: seg.topic,
+          category: 'formula',
+        });
+      }
+    }
+  }
+
+  return concepts;
 }
 
 /**
@@ -377,10 +596,15 @@ export function generateFallbackStudyKit(
   chunks: { pageNumber: number; text: string }[],
   titleHint?: string,
   courseCode?: string,
-  mode: 'standard' | 'stem_reasoning' = 'standard'
+  studyMode: StudyMode = 'balanced'
 ): GeneratedStudyKitDTO {
+  const isMathScience = studyMode === 'math_science';
   const segments = buildCleanedSegments(chunks);
-  const concepts = extractConceptsFromSegments(segments);
+  const formulaConcepts = extractFormulaConceptsFromSegments(segments);
+  const generalConcepts = extractConceptsFromSegments(segments);
+  const concepts = isMathScience
+    ? [...formulaConcepts, ...generalConcepts]
+    : [...generalConcepts, ...formulaConcepts];
 
   // 1. Resolve Clean Title & Course Code
   let resolvedTitle = titleHint?.trim();
@@ -390,6 +614,9 @@ export function generateFallbackStudyKit(
     )?.topic;
     resolvedTitle = meaningfulTopic || (courseCode ? `${courseCode.toUpperCase()} Study Kit` : 'Lecture Study Kit');
   }
+  if (isMathScience && !/formula|equation|stem|math|science/i.test(resolvedTitle)) {
+    resolvedTitle = `${resolvedTitle} — Formulas & Equations`;
+  }
   const resolvedCourse = (courseCode?.trim() || 'GEN-101').toUpperCase();
 
   // 2. Build 15 to 25 Clean Question -> Answer Flashcards
@@ -397,7 +624,7 @@ export function generateFallbackStudyKit(
   const usedQuestions = new Set<string>();
   const usedAnswers = new Set<string>();
 
-  // Priority A: Extracted definitions, acronyms, processes, and formulas
+  // Priority A: In Math & Science mode, formulaConcepts come first as Formula Flashcards
   for (let i = 0; i < concepts.length && flashcards.length < 25; i++) {
     const c = concepts[i];
     const qKey = c.question.toLowerCase();
@@ -409,11 +636,13 @@ export function generateFallbackStudyKit(
     flashcards.push({
       id: `fc-${flashcards.length + 1}`,
       front: c.question,
-      back: c.answer,
+      back: isMathScience ? formatInlineMathInSentence(c.answer) : c.answer,
       source_reference: `${c.topic} (p. ${c.pageNumber})`,
       source_page: c.pageNumber,
       difficulty_tag:
-        c.category === 'formula' || mode === 'stem_reasoning'
+        c.category === 'formula'
+          ? 'application'
+          : isMathScience
           ? 'conceptual'
           : i % 2 === 0
           ? 'foundational'
@@ -421,32 +650,49 @@ export function generateFallbackStudyKit(
     });
   }
 
-  // Priority B: Substantive sentences converted into clean Question -> Answer cards
-  const substantiveSentences: { sentence: string; pageNumber: number; topic: string }[] = [];
+  // Priority B: Substantive sentences (in Math & Science mode, prioritize sentences containing formulas/units/chemicals)
+  const rawSubstantive: { sentence: string; pageNumber: number; topic: string; hasMath: boolean }[] = [];
   for (const seg of segments) {
     const sents = seg.text
       .split(/(?<=[.!?])\s+(?=[A-Z0-9])/)
       .map((s) => cleanPhrase(s))
-      .filter((s) => s.length >= 32 && s.length <= 260 && !BOILERPLATE_SENTENCE_RE.test(s));
+      .filter((s) => s.length >= 24 && s.length <= 280 && !BOILERPLATE_SENTENCE_RE.test(s));
     for (const s of sents) {
-      substantiveSentences.push({
-        sentence: /[.!?]$/.test(s) ? s : `${s}.`,
+      const normalized = /[.!?]$/.test(s) ? s : `${s}.`;
+      rawSubstantive.push({
+        sentence: isMathScience ? formatInlineMathInSentence(normalized) : normalized,
         pageNumber: seg.pageNumber,
         topic: seg.topic,
+        hasMath: hasMathOrFormulaSignal(s),
       });
     }
   }
+
+  const substantiveSentences = isMathScience
+    ? [
+        ...rawSubstantive.filter((s) => s.hasMath),
+        ...rawSubstantive.filter((s) => !s.hasMath),
+      ]
+    : rawSubstantive;
 
   for (let i = 0; i < substantiveSentences.length && flashcards.length < 20; i++) {
     const item = substantiveSentences[i];
     const aKey = item.sentence.toLowerCase().slice(0, 80);
     if (usedAnswers.has(aKey)) continue;
 
-    const { question } = buildQuestionFromSentence(item.sentence, item.topic);
-    const qKey = question.toLowerCase();
-    if (usedQuestions.has(qKey)) continue;
+    let question = '';
+    if (isMathScience && item.hasMath) {
+      question = `Formula / Principle in ${item.topic}: what relationship or rule applies?`;
+    } else {
+      question = buildQuestionFromSentence(item.sentence, item.topic).question;
+    }
 
-    usedQuestions.add(qKey);
+    const qKey = question.toLowerCase();
+    if (usedQuestions.has(qKey)) {
+      question = `${question.replace(/[?:]+$/, '')} (Part ${flashcards.length + 1})?`;
+    }
+
+    usedQuestions.add(question.toLowerCase());
     usedAnswers.add(aKey);
     flashcards.push({
       id: `fc-${flashcards.length + 1}`,
@@ -454,11 +700,11 @@ export function generateFallbackStudyKit(
       back: item.sentence,
       source_reference: `${item.topic} (p. ${item.pageNumber})`,
       source_page: item.pageNumber,
-      difficulty_tag: flashcards.length % 3 === 0 ? 'foundational' : 'application',
+      difficulty_tag: item.hasMath ? 'application' : flashcards.length % 3 === 0 ? 'foundational' : 'conceptual',
     });
   }
 
-  // Priority C: If material is short, pad cleanly to 15 cards from cleaned bullets/sections (never raw [Page X] headers)
+  // Priority C: If material is short, pad cleanly to 15 cards from cleaned bullets/sections
   let segCursor = 0;
   while (flashcards.length < 15) {
     const seg = segments[segCursor % Math.max(1, segments.length)];
@@ -466,8 +712,12 @@ export function generateFallbackStudyKit(
     if (!seg) {
       flashcards.push({
         id: `fc-${flashcards.length + 1}`,
-        front: `What core concept should you review in ${resolvedTitle}?`,
-        back: `Review the primary definitions and examples outlined in ${resolvedTitle}.`,
+        front: isMathScience
+          ? `Which key equation or unit rule should you verify in ${resolvedTitle}?`
+          : `What core concept should you review in ${resolvedTitle}?`,
+        back: isMathScience
+          ? `Review the core equations, variable definitions, and units summarized in ${resolvedTitle}.`
+          : `Review the primary definitions and examples outlined in ${resolvedTitle}.`,
         source_reference: resolvedTitle,
         source_page: 1,
         difficulty_tag: 'foundational',
@@ -476,11 +726,14 @@ export function generateFallbackStudyKit(
     }
 
     const bullet =
-      seg.bullets.find((b) => !usedAnswers.has(b.toLowerCase().slice(0, 80)) && b.length >= 20) ||
+      seg.bullets.find((b) => !usedAnswers.has(b.toLowerCase().slice(0, 80)) && b.length >= 16) ||
       cleanPhrase(seg.text.slice(0, 240));
 
-    const cleanAnswer = /[.!?]$/.test(bullet) ? bullet : `${bullet}.`;
-    const front = `Explain a core takeaway from "${seg.topic}" (Focus ${flashcards.length + 1}):`;
+    const formattedBullet = isMathScience ? formatInlineMathInSentence(bullet) : bullet;
+    const cleanAnswer = /[.!?]$/.test(formattedBullet) ? formattedBullet : `${formattedBullet}.`;
+    const front = isMathScience
+      ? `Formula / Key Law from "${seg.topic}" (Focus ${flashcards.length + 1}):`
+      : `Explain a core takeaway from "${seg.topic}" (Focus ${flashcards.length + 1}):`;
 
     usedAnswers.add(cleanAnswer.toLowerCase().slice(0, 80));
     flashcards.push({
@@ -489,35 +742,56 @@ export function generateFallbackStudyKit(
       back: cleanAnswer || `Key foundational concept discussed under ${seg.topic}.`,
       source_reference: `${seg.topic} (p. ${seg.pageNumber})`,
       source_page: seg.pageNumber,
-      difficulty_tag: 'foundational',
+      difficulty_tag: isMathScience ? 'application' : 'foundational',
     });
   }
 
   // 3. Build Exactly 10 Practice Quiz Questions
   const quiz: QuizQuestionDTO[] = [];
   const answerPool = [
-    ...concepts.map((c) => c.answer),
+    ...concepts.map((c) => c.formulaExpr || c.answer),
     ...substantiveSentences.map((s) => s.sentence),
     ...flashcards.map((f) => f.back),
-  ].filter((a, idx, arr) => a.length >= 18 && arr.indexOf(a) === idx);
+  ]
+    .map((a) => a.replace(/\n+/g, ' ').trim())
+    .filter((a, idx, arr) => a.length >= 10 && arr.indexOf(a) === idx);
 
-  const genericDistractors = [
-    'It only applies when initial system conditions remain completely static.',
-    'It bypasses standard execution order and operates independently of inputs.',
-    'It serves solely as an optional formatting convention rather than a functional rule.',
-    'It reverses the primary relationship established in the core framework.',
-  ];
+  const genericDistractors = isMathScience
+    ? [
+        'It reverses the proportionality between the dependent and independent variables.',
+        'It assumes constant zero acceleration and neglects all system energy terms.',
+        'It applies only when units are dimensionless and temperature equals 0 K.',
+        'It equates the product of constants to the inverse square of time.',
+      ]
+    : [
+        'It only applies when initial system conditions remain completely static.',
+        'It bypasses standard execution order and operates independently of inputs.',
+        'It serves solely as an optional formatting convention rather than a functional rule.',
+        'It reverses the primary relationship established in the core framework.',
+      ];
 
   for (let qIdx = 0; qIdx < 10; qIdx++) {
     let questionStem = '';
     let correctAnswer = '';
+    let explanationText = '';
     let sourcePage = 1;
     let sourceTopic = resolvedTitle;
 
     if (qIdx < concepts.length) {
       const c = concepts[qIdx];
-      questionStem = `Which statement accurately describes "${c.term}"?`;
-      correctAnswer = c.answer;
+      if (isMathScience && c.category === 'formula' && c.formulaExpr) {
+        questionStem = `Which equation or relationship correctly represents ${c.term}?`;
+        correctAnswer = c.formulaExpr;
+        explanationText = `Grounded in ${c.topic}: ${c.answer.replace(/\n+/g, ' ')}`;
+      } else if (isMathScience && c.category === 'formula') {
+        questionStem = `According to ${c.term}, which statement or quantitative relationship is accurate?`;
+        correctAnswer = c.answer.replace(/\n+/g, ' ');
+        explanationText = `Grounded in ${c.topic}: ${correctAnswer}`;
+      } else {
+        questionStem = `Which statement accurately describes "${c.term}"?`;
+        correctAnswer = c.answer.replace(/\n+/g, ' ');
+        explanationText = `Correct answer grounded in ${c.topic}: ${correctAnswer}`;
+      }
       sourcePage = c.pageNumber;
       sourceTopic = c.topic;
     } else if (qIdx < flashcards.length) {
@@ -525,13 +799,19 @@ export function generateFallbackStudyKit(
       questionStem = card.front.endsWith(':')
         ? `${card.front.slice(0, -1)}?`
         : card.front;
-      correctAnswer = card.back;
+      correctAnswer = card.back.replace(/\n+/g, ' ');
+      explanationText = `Grounded in ${card.source_reference}: ${correctAnswer}`;
       sourcePage = card.source_page;
       sourceTopic = card.source_reference;
     } else {
       const seg = segments[qIdx % Math.max(1, segments.length)];
-      questionStem = `Which takeaway best summarizes "${seg?.topic || resolvedTitle}"?`;
-      correctAnswer = seg?.bullets[0] || `Core concept covered in ${resolvedTitle}.`;
+      questionStem = isMathScience
+        ? `Which scientific principle or relationship applies in "${seg?.topic || resolvedTitle}"?`
+        : `Which takeaway best summarizes "${seg?.topic || resolvedTitle}"?`;
+      correctAnswer = formatInlineMathInSentence(
+        seg?.bullets[0] || `Core concept covered in ${resolvedTitle}.`
+      );
+      explanationText = `Grounded in ${seg?.topic || resolvedTitle}: ${correctAnswer}`;
       sourcePage = seg?.pageNumber || 1;
       sourceTopic = seg?.topic || resolvedTitle;
     }
@@ -557,7 +837,7 @@ export function generateFallbackStudyKit(
       question: questionStem,
       options,
       correct_index: correctIndex,
-      explanation: `Correct answer grounded in ${sourceTopic}: ${correctAnswer}`,
+      explanation: explanationText,
       source_reference: `${sourceTopic} (p. ${sourcePage})`,
       source_page: sourcePage,
     });
@@ -569,10 +849,16 @@ export function generateFallbackStudyKit(
   ).slice(0, 6);
 
   let markdown = `# ${resolvedTitle}\n\n`;
-  markdown += `**Course:** \`${resolvedCourse}\` · **Sections Analyzed:** ${Math.max(1, segments.length)}\n\n`;
+  markdown += `**Course:** \`${resolvedCourse}\` · **Mode:** ${
+    isMathScience ? 'Math & Science Formulas' : 'Balanced Study Kit'
+  } · **Sections Analyzed:** ${Math.max(1, segments.length)}\n\n`;
 
   markdown += `## Executive Overview\n\n`;
-  if (distinctTopics.length > 0) {
+  if (isMathScience) {
+    markdown += `This formula-focused study guide extracts equations, laws, theorems, units, and scientific relationships from **${resolvedTitle}**${
+      distinctTopics.length > 0 ? ` across ${distinctTopics.map((t) => `**${t}**`).join(', ')}` : ''
+    }.\n\n`;
+  } else if (distinctTopics.length > 0) {
     markdown += `This structured study guide organizes core concepts from **${resolvedTitle}**, covering ${distinctTopics
       .map((t) => `**${t}**`)
       .join(', ')}. Use the definitions, section takeaways, active-recall flashcards, and practice quiz to test mastery.\n\n`;
@@ -580,16 +866,29 @@ export function generateFallbackStudyKit(
     markdown += `This structured study guide synthesizes the key definitions, main takeaways, active-recall flashcards, and practice quiz questions extracted from your lecture material.\n\n`;
   }
 
-  if (concepts.length > 0) {
-    markdown += `## Key Definitions & Core Concepts\n\n`;
-    for (const c of concepts.slice(0, 14)) {
-      markdown += `- **${c.term}** *(${c.topic}, p. ${c.pageNumber})*: ${c.answer}\n`;
+  if (isMathScience && formulaConcepts.length > 0) {
+    markdown += `## Core Equations, Laws & Formulas\n\n`;
+    for (const fc of formulaConcepts.slice(0, 14)) {
+      markdown += `### ${fc.term} *(${fc.topic}, p. ${fc.pageNumber})*\n\n`;
+      markdown += `${fc.answer}\n\n`;
+    }
+  }
+
+  if (generalConcepts.length > 0) {
+    markdown += isMathScience
+      ? `## Key Theorems, Units & Definitions\n\n`
+      : `## Key Definitions & Core Concepts\n\n`;
+    for (const c of generalConcepts.slice(0, 14)) {
+      const formattedAns = isMathScience ? formatInlineMathInSentence(c.answer) : c.answer;
+      markdown += `- **${c.term}** *(${c.topic}, p. ${c.pageNumber})*: ${formattedAns}\n`;
     }
     markdown += `\n`;
   }
 
-  markdown += `## Organized Section Takeaways\n\n`;
-  // Group segments with the same topic heading so notes read cohesively
+  markdown += isMathScience
+    ? `## Derivations & Section Breakdown\n\n`
+    : `## Organized Section Takeaways\n\n`;
+
   const groupedSections: { topic: string; pages: number[]; points: string[] }[] = [];
   for (const seg of segments) {
     const existing = groupedSections.find(
@@ -618,16 +917,19 @@ export function generateFallbackStudyKit(
       sec.pages.length === 1 ? `p. ${sec.pages[0]}` : `pp. ${sec.pages[0]}–${sec.pages[sec.pages.length - 1]}`;
     markdown += `### ${sec.topic} *(${pageLabel})*\n\n`;
     for (const pt of sec.points.slice(0, 6)) {
-      const formatted = /[.!?]$/.test(pt) ? pt : `${pt}.`;
+      const enriched = isMathScience ? formatInlineMathInSentence(pt) : pt;
+      const formatted = /[.!?]$/.test(enriched) ? enriched : `${enriched}.`;
       markdown += `- ${formatted}\n`;
     }
     markdown += `\n`;
   }
 
-  markdown += `## High-Yield Exam Review Checklist\n\n`;
-  markdown += `- [ ] Practice all ${flashcards.length} Question → Answer flashcards using Spaced Repetition.\n`;
-  markdown += `- [ ] Complete the ${quiz.length}-question practice quiz and verify any missed concepts.\n`;
-  markdown += `- [ ] Review key definitions and formulas above prior to your exam date.\n`;
+  markdown += isMathScience
+    ? `## Formula Mastery Checklist\n\n`
+    : `## High-Yield Exam Review Checklist\n\n`;
+  markdown += `- [ ] Practice all ${flashcards.length} active-recall flashcards using Spaced Repetition.\n`;
+  markdown += `- [ ] Complete the ${quiz.length}-question practice quiz and verify units and derivations.\n`;
+  markdown += `- [ ] Review core equations, laws, and definitions above prior to your exam date.\n`;
 
   return {
     title: resolvedTitle,

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export type StudyMode = 'balanced' | 'math_science';
+
 export const DifficultyTagSchema = z.enum(['foundational', 'conceptual', 'application']);
 
 export const AcademicIntegrityResultSchema = z.object({

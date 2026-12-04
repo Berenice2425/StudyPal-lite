@@ -1,4 +1,4 @@
-import type { GeneratedStudyKitDTO, AnswerRubricDTO } from '../shared/schemas';
+import type { GeneratedStudyKitDTO, AnswerRubricDTO, StudyMode } from '../shared/schemas';
 
 export function isValidApiKey(key: string | null | undefined): boolean {
   if (!key) return false;
@@ -92,12 +92,18 @@ export function cleanJsonText(raw: string): string {
 }
 
 export function safeParseJson<T>(raw: string, fallback: T): T {
+  const cleaned = cleanJsonText(raw);
   try {
-    const cleaned = cleanJsonText(raw);
     return JSON.parse(cleaned) as T;
-  } catch (err) {
-    console.warn('Failed to parse JSON response from Gemini:', err, raw);
-    return fallback;
+  } catch {
+    // Gemini occasionally emits single backslashes in LaTeX (e.g. \frac, \sum) inside JSON strings.
+    try {
+      const escapedLatex = cleaned.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+      return JSON.parse(escapedLatex) as T;
+    } catch (err) {
+      console.warn('Failed to parse JSON response from Gemini:', err, raw);
+      return fallback;
+    }
   }
 }
 
@@ -287,21 +293,41 @@ export function normalizeStudyKit(
   };
 }
 
-export async function generateStudyKitClient(
-  chunks: { pageNumber: number; text: string }[],
-  titleHint?: string,
-  courseCode?: string,
-  mode: 'standard' | 'stem_reasoning' = 'standard'
-): Promise<GeneratedStudyKitDTO> {
-  const combinedText = chunks
-    .map((c) => `[Slide/Page ${c.pageNumber}]\n${c.text}`)
-    .join('\n\n');
+function buildStudyKitSystemInstruction(
+  studyMode: StudyMode,
+  sourceKind: 'text' | 'audio' | 'image'
+): string {
+  const sourceNoun =
+    sourceKind === 'audio'
+      ? 'audio lecture'
+      : sourceKind === 'image'
+      ? 'image of lecture notes or handwritten study pages'
+      : 'lecture material';
 
-  const systemInstruction = `You are StudyPal, an expert academic AI study companion. Your task is to analyze lecture material and generate a comprehensive, grounded study kit in valid JSON format.
+  const imageExtraRules =
+    sourceKind === 'image'
+      ? `
+- Carefully transcribe and interpret ALL handwritten text, whiteboard notes, diagrams, chemical structures, and mathematical equations visible in the image before building the study kit.`
+      : '';
+
+  const mathScienceRules =
+    studyMode === 'math_science'
+      ? `
+- MATH & SCIENCE FORMULAS MODE ACTIVE:
+  - Prioritize extracting ALL equations, physical/mathematical laws, theorems, constants, SI units, chemical formulas/reactions, and step-by-step derivations from the ${sourceNoun}.
+  - Format EVERY mathematical expression, variable, exponent, subscript, and chemical formula in clean LaTeX ($...$ for inline math like $H_2O$, $F = ma$, $x^2$, and $$...$$ for standalone display equations). Escape backslashes properly inside JSON strings (e.g., \\\\frac{1}{2}mv^2).
+  - Create Formula & Calculation-Application flashcards: use prompts like "Formula / Law for [Concept]" or quantitative problem-solving prompts on the front, and put the LaTeX equation + variable definitions + units/conditions on the back.
+  - Make Practice Quiz questions focus on formula selection, calculation steps, unit/dimensional analysis, theorems, and variable relationships, with LaTeX-formatted options and step-by-step explanations.
+  - Structure markdown_guide with dedicated sections for "## Core Equations & Laws" (using $$...$$ display blocks), "## Variables, Units & Chemical Formulas", and "## Step-by-Step Derivations & Applications".`
+      : `
+- BALANCED STUDY KIT MODE:
+  - Balance conceptual overviews, definitions, key takeaways, processes, and formulas (using $...$ / $$...$$ LaTeX wherever math or science symbols appear).`;
+
+  return `You are StudyPal, an expert academic AI study companion. Your task is to analyze the provided ${sourceNoun} and generate a comprehensive, grounded study kit in valid JSON format.
 Rules:
-- Generate 15 to 25 high-quality active-recall flashcards grounded strictly in the material.
+- Generate 15 to 25 high-quality active-recall flashcards grounded strictly in the ${sourceNoun}.
 - Generate exactly 10 multiple-choice questions with 4 options each, correct_index (0-3), and grounded citations.
-- Provide a clean Markdown study guide summarizing core concepts. For STEM topics or formulas, use clean LaTeX math ($...$ inline and $$...$$ display).
+- Provide a clean Markdown study guide summarizing core concepts. For equations, variables, or chemical formulas, use clean LaTeX math ($...$ inline and $$...$$ display).${imageExtraRules}${mathScienceRules}
 - Do not hallucinate external facts.
 
 You MUST return a JSON object with this EXACT structure:
@@ -330,11 +356,24 @@ You MUST return a JSON object with this EXACT structure:
     }
   ]
 }`;
+}
+
+export async function generateStudyKitClient(
+  chunks: { pageNumber: number; text: string }[],
+  titleHint?: string,
+  courseCode?: string,
+  studyMode: StudyMode = 'balanced'
+): Promise<GeneratedStudyKitDTO> {
+  const combinedText = chunks
+    .map((c) => `[Slide/Page ${c.pageNumber}]\n${c.text}`)
+    .join('\n\n');
+
+  const systemInstruction = buildStudyKitSystemInstruction(studyMode, 'text');
 
   const prompt = `Analyze these lecture chunks and generate the study kit JSON.
 Title hint: ${titleHint || 'None'}
 Course code hint: ${courseCode || 'None'}
-Mode: ${mode}
+Study Mode: ${studyMode === 'math_science' ? 'math_science (Prioritize equations, laws, theorems, units, chemical formulas, LaTeX math, and calculation problems)' : 'balanced'}
 
 Lecture Chunks:
 ${combinedText.slice(0, 24000)}`;
@@ -348,51 +387,53 @@ ${combinedText.slice(0, 24000)}`;
   return normalizeStudyKit(parsed, titleHint, courseCode);
 }
 
+export async function generateStudyKitWithImageClient(
+  base64Image: string,
+  mimeType: string,
+  titleHint?: string,
+  courseCode?: string,
+  studyMode: StudyMode = 'balanced'
+): Promise<GeneratedStudyKitDTO> {
+  const systemInstruction = buildStudyKitSystemInstruction(studyMode, 'image');
+
+  const prompt = `Read this photo of handwritten or printed lecture notes, diagrams, and equations, and generate the grounded study kit JSON.
+Title hint: ${titleHint || 'None'}
+Course code hint: ${courseCode || 'None'}
+Study Mode: ${studyMode === 'math_science' ? 'math_science (Prioritize equations, laws, theorems, units, chemical formulas, LaTeX math, and step-by-step worked solutions)' : 'balanced'}`;
+
+  const parts: GeminiPart[] = [
+    {
+      inline_data: {
+        mime_type: mimeType || 'image/jpeg',
+        data: base64Image,
+      },
+    },
+    {
+      text: prompt,
+    },
+  ];
+
+  const rawText = await callGeminiRestApi(parts, systemInstruction, 'gemini-2.5-flash');
+  const parsed = safeParseJson<any>(rawText, null);
+  if (!parsed || (!Array.isArray(parsed.flashcards) && !parsed.markdown_guide)) {
+    throw new Error('Gemini returned an invalid or empty JSON response for image.');
+  }
+  return normalizeStudyKit(parsed, titleHint, courseCode);
+}
+
 export async function generateStudyKitWithAudioClient(
   base64Audio: string,
   mimeType: string,
   titleHint?: string,
   courseCode?: string,
-  mode: 'standard' | 'stem_reasoning' = 'standard'
+  studyMode: StudyMode = 'balanced'
 ): Promise<GeneratedStudyKitDTO> {
-  const systemInstruction = `You are StudyPal, an expert academic AI study companion. Your task is to listen to the provided lecture audio recording and generate a comprehensive, grounded study kit in valid JSON format.
-Rules:
-- Generate 15 to 25 high-quality active-recall flashcards grounded strictly in the audio lecture.
-- Generate exactly 10 multiple-choice questions with 4 options each, correct_index (0-3), and citations.
-- Provide a clean Markdown study guide summarizing core concepts. For STEM topics or formulas, use clean LaTeX math ($...$ inline and $$...$$ display).
-- Do not hallucinate external facts.
-
-You MUST return a JSON object with this EXACT structure:
-{
-  "title": "string",
-  "suggested_course_code": "string",
-  "markdown_guide": "string (Markdown with LaTeX)",
-  "flashcards": [
-    {
-      "id": "string",
-      "front": "string",
-      "back": "string",
-      "source_reference": "string",
-      "source_page": 1,
-      "difficulty_tag": "foundational"
-    }
-  ],
-  "quiz": [
-    {
-      "question": "string",
-      "options": ["string", "string", "string", "string"],
-      "correct_index": 0,
-      "explanation": "string",
-      "source_reference": "string",
-      "source_page": 1
-    }
-  ]
-}`;
+  const systemInstruction = buildStudyKitSystemInstruction(studyMode, 'audio');
 
   const prompt = `Listen to this lecture audio recording and generate the study kit JSON.
 Title hint: ${titleHint || 'None'}
 Course code hint: ${courseCode || 'None'}
-Mode: ${mode}`;
+Study Mode: ${studyMode === 'math_science' ? 'math_science (Prioritize equations, laws, theorems, units, chemical formulas, LaTeX math, and calculation problems)' : 'balanced'}`;
 
   const parts: GeminiPart[] = [
     {
