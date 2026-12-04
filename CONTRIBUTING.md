@@ -7,7 +7,7 @@ First off, thank you for considering contributing to **StudyPal**! Whether you'r
 ## 🌟 Ways to Contribute
 You don't have to be a senior engineer to contribute:
 * **Report Bugs:** Found a PDF or `.docx` that didn't parse properly, or a layout glitch on mobile? Open an Issue!
-* **Suggest Features:** Have an idea that helps students cram faster or share notes better? Let us know.
+* **Suggest Features:** Have an idea that helps students retain faster or share notes better? Let us know.
 * **UI & UX Improvements:** Help make buttons, dark/light themes, and mobile navigation even cleaner and friendlier for non-technical students.
 * **Code Contributions:** Pick up an open issue (look for the `good first issue` label) and submit a Pull Request.
 
