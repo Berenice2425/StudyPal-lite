@@ -1,0 +1,10 @@
+{
+  "projectId": "studypalproject",
+  "appId": "1:239871469283:web:bebd4367d2832e1ad587d6",
+  "apiKey": "AIzaSyDtNo2vAlclHqYaYYBcSHcpGKYHqTfO3iU",
+  "authDomain": "studypalproject.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "studypalproject.firebasestorage.app",
+  "messagingSenderId": "239871469283",
+  "measurementId": "G-N5KNQK3FRE"
+}

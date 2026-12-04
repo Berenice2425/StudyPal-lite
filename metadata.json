@@ -1,0 +1,6 @@
+{
+  "name": "StudyPal",
+  "description": "Privacy-first open-source AI study companion with local-first FSRS spaced repetition, Cram Mode, and Peer Course Hubs.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
