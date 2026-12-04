@@ -1,4 +1,4 @@
-# 📚 StudyPal (v1.0) — Privacy-First AI Study Companion & Spaced Repetition
+# 📚 StudyPal-Lite (v1.0) — Privacy-First AI Study Companion & Spaced Repetition
 
 **Turn messy lecture PDFs, slides, and voice memos into exam-ready flashcards, practice quizzes, and clean study notes in seconds.**
 
