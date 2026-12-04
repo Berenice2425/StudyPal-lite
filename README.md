@@ -3,7 +3,7 @@
 **Turn messy lecture PDFs, slides, and voice memos into exam-ready flashcards, practice quizzes, and clean study notes in seconds.**
 
 
-**Live App:** [https://studypal-lite.pages.dev]([https://studypal-lite.pages.dev)  
+**Live App:** [https://pages.dev](https://studypal-lite.pages.dev)    
 **License:** GNU Affero General Public License v3.0 (AGPLv3)
 
 **StudyPal** is an open-source, offline-first study web app built to help students turn messy lecture materials into structured study notes, active-recall flashcards, and practice quizzes in seconds—without burning mobile data or locking core features behind paywalls.
