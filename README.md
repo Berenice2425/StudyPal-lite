@@ -36,33 +36,6 @@
 * **Backend & Hosting:** Firebase Authentication, Cloud Firestore, Cloudflare Pages
 
 ---
-
-## 🚀 Quick Start (Run Locally)
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com
-   cd StudyPal-lite
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Set up environment variables:**
-   ```bash
-   cp .env.example .env.local
-   ```
-   Add your Firebase Project ID (`VITE_FIREBASE_PROJECT_ID=studypalproject`) to `.env.local`.
-
-4. **Start the local dev server:**
-   ```bash
-   npm run dev
-   ```
-
----
-
 ## 🤝 Contributing
 
 Contributions from students, designers, and developers are warmly welcomed! Check out [CONTRIBUTING.md](./CONTRIBUTING.md) for setup instructions and pull request guidelines.
