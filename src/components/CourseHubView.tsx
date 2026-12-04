@@ -1098,7 +1098,9 @@ export function CourseHubView({
                               {rubricPreview.relevanceScore}/10
                             </span>
                           </div>
-                          <p className="leading-relaxed">{rubricPreview.feedback}</p>
+                          <p className="leading-relaxed">
+                            <InlineFormattedText text={rubricPreview.feedback} />
+                          </p>
                         </div>
                       )}
 

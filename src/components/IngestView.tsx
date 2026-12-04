@@ -81,6 +81,8 @@ export function IngestView({
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [uploadedFileKind, setUploadedFileKind] = useState<UploadedFileKind | null>(null);
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
+  const [parsingDocx, setParsingDocx] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<number | null>(null);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [imageFileState, setImageFileState] = useState<ImageFileRecord | null>(null);
@@ -208,8 +210,20 @@ export function IngestView({
     if (!titleHint) {
       setTitleHint(file.name.replace(/\.docx$/i, '').replace(/[_-]+/g, ' '));
     }
+    setParsingDocx(true);
     try {
-      const { default: mammoth } = await import('mammoth');
+      const mammothMod: any = await import('mammoth');
+      const mammoth =
+        typeof mammothMod?.extractRawText === 'function'
+          ? mammothMod
+          : typeof mammothMod?.default?.extractRawText === 'function'
+          ? mammothMod.default
+          : (window as any).mammoth;
+
+      if (!mammoth || typeof mammoth.extractRawText !== 'function') {
+        throw new Error('Word parser failed to initialize in this browser.');
+      }
+
       const arrayBuffer = await file.arrayBuffer();
       const result = await mammoth.extractRawText({ arrayBuffer });
       const rawDocxText = (result?.value || '').trim();
@@ -231,6 +245,8 @@ export function IngestView({
       );
     } catch (err) {
       setGuidanceNote(err instanceof Error ? err.message : 'Failed to parse Word (.docx) document locally.');
+    } finally {
+      setParsingDocx(false);
     }
   };
 
@@ -238,9 +254,20 @@ export function IngestView({
     setOcrRunning(true);
     setOcrProgress(0);
     try {
-      const { default: Tesseract } = await import('tesseract.js');
+      const tessMod: any = await import('tesseract.js');
+      const Tesseract =
+        typeof tessMod?.recognize === 'function'
+          ? tessMod
+          : typeof tessMod?.default?.recognize === 'function'
+          ? tessMod.default
+          : (window as any).Tesseract;
+
+      if (!Tesseract || typeof Tesseract.recognize !== 'function') {
+        throw new Error('Browser OCR engine failed to initialize.');
+      }
+
       const result = await Tesseract.recognize(file, 'eng', {
-        logger: (m) => {
+        logger: (m: { status?: string; progress?: number }) => {
           if (m.status === 'recognizing text' && typeof m.progress === 'number') {
             setOcrProgress(Math.round(m.progress * 100));
           }
@@ -927,15 +954,24 @@ export function IngestView({
           {/* Input Option 1: Upload / Snap Notes (PDF, Word .docx, Photo / Camera) */}
           {sourceTab === 'upload' && (
             <div
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingOver(true);
+              }}
+              onDragLeave={() => setIsDraggingOver(false)}
               onDrop={(e) => {
                 e.preventDefault();
+                setIsDraggingOver(false);
                 const file = e.dataTransfer.files?.[0];
                 if (file) {
                   void handleUploadOrSnapFile(file);
                 }
               }}
-              className="border border-dashed border-slate-300 rounded-xl p-6 sm:p-8 text-center space-y-4 bg-slate-50/70"
+              className={`border border-dashed rounded-xl p-6 sm:p-8 text-center space-y-4 transition-colors ${
+                isDraggingOver
+                  ? 'border-sky-500 bg-sky-50/60'
+                  : 'border-slate-300 bg-slate-50/70'
+              }`}
             >
               {imageFileState ? (
                 <div className="flex flex-col items-center gap-3">
@@ -978,7 +1014,7 @@ export function IngestView({
                   Choose File (.pdf, .docx, image)
                   <input
                     type="file"
-                    accept=".pdf,.docx,image/*"
+                    accept=".pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -1018,6 +1054,13 @@ export function IngestView({
                   </button>
                 )}
               </div>
+
+              {parsingDocx && (
+                <p className="inline-flex items-center gap-2 text-xs font-mono-tabular text-sky-700">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Extracting Word (.docx) text locally...
+                </p>
+              )}
 
               {pdfProgress && (
                 <p className="text-xs font-mono-tabular text-sky-700">
@@ -1253,7 +1296,7 @@ export function IngestView({
             </span>
             <button
               type="submit"
-              disabled={generating || transcribing || ocrRunning || (isRecording && !voiceTranscript.trim())}
+              disabled={generating || transcribing || ocrRunning || parsingDocx || (isRecording && !voiceTranscript.trim())}
               className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] text-sm font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
             >
               {generating && <Loader2 className="w-4 h-4 animate-spin" />}

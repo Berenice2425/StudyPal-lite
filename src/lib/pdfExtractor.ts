@@ -74,10 +74,17 @@ export function chunkExtractedPages(pages: ExtractedPage[]): SemanticChunk[] {
 }
 
 export function chunkPlainText(rawText: string): SemanticChunk[] {
-  const paragraphs = rawText
+  let paragraphs = rawText
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
+
+  if (paragraphs.length === 1 && rawText.length > 1800) {
+    paragraphs = rawText
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+  }
 
   if (paragraphs.length === 0) return [];
 
