@@ -48,7 +48,7 @@ const NAV_ITEMS: Array<{
   { id: 'study-kit', label: 'Study Kit', shortLabel: 'Study Kit', icon: FileUp },
   { id: 'decks-notes', label: 'Decks & Notes', shortLabel: 'Decks', icon: Layers },
   { id: 'course-hub', label: 'Course Hub', shortLabel: 'Course Hub', icon: Globe },
-  { id: 'qa-bounties', label: 'Study Q&A & Stars', shortLabel: 'Study Q&A', icon: Star },
+  { id: 'qa-bounties', label: 'Q&A / Bounties', shortLabel: 'Q&A / Bounties', icon: Star },
 ];
 
 function StudyPalShell() {
@@ -89,6 +89,7 @@ function StudyPalShell() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<CloudUserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
   const toggleOfflineMode = () => {
     setOfflineMode((prev) => {
@@ -162,11 +163,15 @@ function StudyPalShell() {
   }, []);
 
   const handleSignIn = async () => {
+    if (signingIn) return;
     setAuthError(null);
+    setSigningIn(true);
     try {
       await signInWithGoogle();
     } catch (err) {
       setAuthError(toFriendlyError(err, 'Sign-in was cancelled. Please try again.'));
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -331,10 +336,11 @@ function StudyPalShell() {
               ) : (
                 <button
                   type="button"
+                  disabled={signingIn}
                   onClick={() => void handleSignIn()}
-                  className="px-3.5 min-h-[40px] text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="px-3.5 min-h-[40px] text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 disabled:cursor-wait transition-colors whitespace-nowrap shrink-0"
                 >
-                  Sign In with Google
+                  {signingIn ? 'Signing in...' : 'Sign In with Google'}
                 </button>
               )}
             </div>
@@ -342,8 +348,16 @@ function StudyPalShell() {
         </header>
 
         {authError && (
-          <div className="bg-red-50 border-b border-red-200 px-4 py-2.5 text-xs text-red-800 text-center">
-            {authError}
+          <div className="bg-red-50 border-b border-red-200 px-4 py-2.5 text-xs text-red-800 flex items-center justify-center gap-3">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={() => setAuthError(null)}
+              aria-label="Dismiss sign-in message"
+              className="text-red-700 hover:text-red-900 p-0.5 rounded"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 

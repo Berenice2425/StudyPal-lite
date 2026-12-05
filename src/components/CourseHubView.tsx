@@ -473,21 +473,22 @@ export function CourseHubView({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200">
-        <div className="space-y-1.5 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="space-y-2 max-w-2xl">
+          {section === 'decks' ? (
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              {section === 'decks' ? 'Course Hub' : 'Study Q&A'}
+              Course Hub
             </h1>
-            {section === 'bounties' && (
-              <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-200 rounded-md whitespace-nowrap">
-                Earn Study Stars ⭐
+          ) : (
+            <div>
+              <span className="inline-flex items-center px-3.5 py-1.5 text-sm font-semibold text-amber-900 bg-amber-100 border border-amber-200 rounded-full whitespace-nowrap">
+                Be excellent🎉,  Receive rewards⭐
               </span>
-            )}
-          </div>
+            </div>
+          )}
           <p className="text-[15px] text-slate-600">
             {section === 'decks'
               ? 'Discover shared classmate study decks organized by school and course. Anyone can save or copy a deck to study offline—even without signing in.'
-              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and reward the best, clearest answer with Study Stars ⭐.'}
+              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and earn Study Stars ⭐ attached to the clearest and correct answers- 🎉excellence is profitable!'}
           </p>
         </div>
 
@@ -558,7 +559,7 @@ export function CourseHubView({
 
       {/* Search & University / Course Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
+        <div className="relative flex-1 max-w-lg">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -566,8 +567,8 @@ export function CourseHubView({
             onChange={(e) => setSearch(e.target.value)}
             placeholder={
               section === 'decks'
-                ? 'Search shared decks by title, university, department, or course...'
-                : 'Search Study Q&A threads by university, course code, or topic...'
+                ? 'Search by school, course, or topic...'
+                : 'Search by school, course, or topic...'
             }
             className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
           />

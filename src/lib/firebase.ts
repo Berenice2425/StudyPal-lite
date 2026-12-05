@@ -236,9 +236,87 @@ function sanitizeId(raw: string): string {
   return cleaned || `id-${Date.now()}`;
 }
 
+let pendingGoogleSignIn: Promise<User> | null = null;
+let unauthorizedHostCache: { host: string; unauthorized: boolean; checkedAt: number } | null = null;
+
+function matchesAuthorizedDomain(hostname: string, pattern: string): boolean {
+  const host = hostname.toLowerCase();
+  const expected = pattern.trim().toLowerCase();
+  if (!expected) return false;
+  if (host === expected) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(expected)) return host === expected;
+  return host.endsWith(`.${expected}`);
+}
+
+async function refreshAuthorizedDomainStatus(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const host = window.location.hostname;
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    unauthorizedHostCache = { host, unauthorized: false, checkedAt: Date.now() };
+    return;
+  }
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(firebaseConfig.apiKey)}`
+    );
+    if (!res.ok) return;
+    const data = (await res.json()) as { authorizedDomains?: unknown };
+    if (!Array.isArray(data.authorizedDomains)) return;
+    const allowed = data.authorizedDomains.some(
+      (d): d is string => typeof d === 'string' && matchesAuthorizedDomain(host, d)
+    );
+    unauthorizedHostCache = { host, unauthorized: !allowed, checkedAt: Date.now() };
+  } catch {
+    // Non-fatal: let signInWithPopup validate normally if offline or blocked
+  }
+}
+
+if (typeof window !== 'undefined') {
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
+  void refreshAuthorizedDomainStatus();
+  window.addEventListener('unhandledrejection', (event) => {
+    const msg =
+      event.reason instanceof Error
+        ? event.reason.message
+        : typeof event.reason === 'string'
+        ? event.reason
+        : '';
+    if (msg.includes('Pending promise was never set')) {
+      event.preventDefault();
+      console.warn('Ignored late Firebase popup cleanup callback:', msg);
+    }
+  });
+}
+
 export async function signInWithGoogle(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+  if (pendingGoogleSignIn) {
+    return pendingGoogleSignIn;
+  }
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (
+      unauthorizedHostCache &&
+      unauthorizedHostCache.host === host &&
+      unauthorizedHostCache.unauthorized &&
+      Date.now() - unauthorizedHostCache.checkedAt < 60_000
+    ) {
+      void refreshAuthorizedDomainStatus();
+      throw new Error('auth/unauthorized-domain');
+    }
+  }
+
+  const run = (async () => {
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
+    } finally {
+      pendingGoogleSignIn = null;
+    }
+  })();
+
+  pendingGoogleSignIn = run;
+  return run;
 }
 
 export async function signOutUser(): Promise<void> {

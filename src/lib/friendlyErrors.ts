@@ -44,12 +44,27 @@ export function toFriendlyError(
     return "Couldn't complete that right now—please sign in with Google and try again.";
   }
 
-  if (lower.includes('auth/popup-closed-by-user') || lower.includes('cancelled')) {
+  if (
+    lower.includes('auth/popup-closed-by-user') ||
+    lower.includes('auth/cancelled-popup-request') ||
+    lower.includes('cancelled')
+  ) {
     return 'Sign-in was cancelled. Tap Sign In with Google whenever you are ready.';
   }
 
   if (lower.includes('auth/popup-blocked')) {
     return 'Your browser blocked the sign-in window. Please allow pop-ups and try again.';
+  }
+
+  if (lower.includes('auth/web-storage-unsupported') || lower.includes('web-storage-unsupported')) {
+    return 'Sign-in needs browser storage enabled for pop-ups. Try opening StudyPal in a full browser tab.';
+  }
+
+  if (
+    lower.includes('pending promise was never set') ||
+    lower.includes('internal assertion failed')
+  ) {
+    return 'Sign-in could not finish—please allow pop-ups for this site and try again.';
   }
 
   if (lower.includes('auth/unauthorized-domain')) {
