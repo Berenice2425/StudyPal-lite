@@ -573,23 +573,32 @@ export function CourseHubView({
       )}
 
       {/* Search & University / Course Filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-lg">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              section === 'decks'
-                ? 'Search by school, course, or topic...'
-                : 'Search by school, course, or topic...'
-            }
-            className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-          />
+      {section === 'bounties' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="relative lg:col-span-5">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by school, course, or topic..."
+              className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+            />
+          </div>
         </div>
+      ) : (
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-lg">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by school, course, or topic..."
+              className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+            />
+          </div>
 
-        {section === 'decks' && (
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Filter by university"
@@ -616,8 +625,8 @@ export function CourseHubView({
               ))}
             </select>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {actionStatus && (
         <div className="flex items-center justify-between gap-3 p-3.5 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg">
