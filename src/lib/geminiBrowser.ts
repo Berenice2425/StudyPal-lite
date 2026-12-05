@@ -52,7 +52,7 @@ export function getActiveGeminiApiKey(): string {
 export function createBrowserAiClient(): any {
   const apiKey = getActiveGeminiApiKey();
   if (!apiKey || (!apiKey.startsWith('AIza') && !apiKey.startsWith('AQ.'))) {
-    throw new Error('Please paste a valid Gemini API key (starts with AQ. or AIza...) in Settings (⚙️).');
+    throw new Error('Please paste a valid AI key (starts with AQ. or AIza...) in Settings (⚙️).');
   }
   return { apiKey };
 }
@@ -65,7 +65,7 @@ export async function safeResponseJson(res: Response): Promise<any> {
   try {
     return JSON.parse(text);
   } catch {
-    return { error: text || 'Invalid response from server.' };
+    return { error: text || 'Could not read the response right now.' };
   }
 }
 
@@ -128,7 +128,7 @@ export async function callGeminiRestApi(
 ): Promise<string> {
   const apiKey = getActiveGeminiApiKey();
   if (!apiKey || (!apiKey.startsWith('AIza') && !apiKey.startsWith('AQ.'))) {
-    throw new Error('Please paste a valid Gemini API key (starts with AQ. or AIza...) in Settings (⚙️).');
+    throw new Error('Please paste a valid AI key (starts with AQ. or AIza...) in Settings (⚙️).');
   }
 
   const payload: any = {
@@ -195,7 +195,7 @@ export async function callGeminiRestApi(
   }
 
   if (!res.ok) {
-    let errorMessage = `API error ${res.status}: ${res.statusText}`;
+    let errorMessage = 'AI study helper is temporarily unavailable.';
     try {
       const errorData = await res.json();
       if (errorData?.error?.message) {
@@ -213,7 +213,7 @@ export async function callGeminiRestApi(
     ? partsList.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('')
     : '';
   if (!candidateText.trim()) {
-    throw new Error('Gemini API did not return any candidate text.');
+    throw new Error('AI study helper returned an empty response.');
   }
 
   return candidateText;
@@ -237,7 +237,7 @@ export function normalizeStudyKit(
   const title =
     data?.title ||
     titleHint ||
-    `${resolvedCourse} Grounded Study Kit`;
+    `${resolvedCourse} Study Kit`;
 
   const suggested_course_code = resolvedCourse;
 
@@ -382,7 +382,7 @@ ${combinedText.slice(0, 24000)}`;
   const rawText = await callGeminiRestApi(parts, systemInstruction, 'gemini-2.5-flash');
   const parsed = safeParseJson<any>(rawText, null);
   if (!parsed || (!Array.isArray(parsed.flashcards) && !parsed.markdown_guide)) {
-    throw new Error('Gemini returned an invalid or empty JSON response.');
+    throw new Error('AI study helper returned an incomplete response.');
   }
   return normalizeStudyKit(parsed, titleHint, courseCode);
 }
@@ -416,7 +416,7 @@ Study Mode: ${studyMode === 'math_science' ? 'math_science (Prioritize equations
   const rawText = await callGeminiRestApi(parts, systemInstruction, 'gemini-2.5-flash');
   const parsed = safeParseJson<any>(rawText, null);
   if (!parsed || (!Array.isArray(parsed.flashcards) && !parsed.markdown_guide)) {
-    throw new Error('Gemini returned an invalid or empty JSON response for image.');
+    throw new Error('AI study helper could not read this image clearly.');
   }
   return normalizeStudyKit(parsed, titleHint, courseCode);
 }
@@ -450,7 +450,7 @@ Study Mode: ${studyMode === 'math_science' ? 'math_science (Prioritize equations
   const rawText = await callGeminiRestApi(parts, systemInstruction, 'gemini-2.5-flash');
   const parsed = safeParseJson<any>(rawText, null);
   if (!parsed || (!Array.isArray(parsed.flashcards) && !parsed.markdown_guide)) {
-    throw new Error('Gemini returned an invalid or empty JSON response for audio.');
+    throw new Error('AI study helper could not process this audio clearly.');
   }
   return normalizeStudyKit(parsed, titleHint, courseCode);
 }

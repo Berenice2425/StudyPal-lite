@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   Copy,
   Download,
-  FileCode2,
-  GitFork,
   Loader2,
   Lock,
   MessageSquare,
@@ -42,6 +40,7 @@ import {
 } from '../lib/firebase.ts';
 import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
 import { qualityCheckClient, getActiveGeminiApiKey, safeResponseJson } from '../lib/geminiBrowser.ts';
+import { toFriendlyError } from '../lib/friendlyErrors.ts';
 
 interface CourseHubViewProps {
   mode: 'decks' | 'bounties';
@@ -165,7 +164,7 @@ export function CourseHubView({
   useEffect(() => {
     const unsubDecks = subscribeSharedDecks(
       (items) => setSharedDecks(items),
-      (err) => setHubError(err.message)
+      (err) => setHubError(toFriendlyError(err, "Couldn't load shared decks right now—please check your connection."))
     );
     const unsubQuestions = subscribeQuestions(
       (items) => {
@@ -174,7 +173,7 @@ export function CourseHubView({
           curr ? items.find((q) => q.id === curr.id) ?? curr : null
         );
       },
-      (err) => setHubError(err.message)
+      (err) => setHubError(toFriendlyError(err, "Couldn't load questions right now—please check your connection."))
     );
     return () => {
       unsubDecks();
@@ -223,7 +222,7 @@ export function CourseHubView({
     const unsub = subscribeQuestionAnswers(
       selectedQuestion.id,
       (items) => setAnswers(items),
-      (err) => setHubError(err.message)
+      (err) => setHubError(toFriendlyError(err, "Couldn't load answers right now—please try again."))
     );
     return () => unsub();
   }, [selectedQuestion?.id]);
@@ -280,7 +279,7 @@ export function CourseHubView({
     const localId = `deck-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     await localDb.decks.add({
       id: localId,
-      title: asFork ? `${sharedDeck.title} (Fork)` : sharedDeck.title,
+      title: asFork ? `${sharedDeck.title} (Copy)` : sharedDeck.title,
       courseCode: sharedDeck.course_code,
       university: sharedDeck.university,
       semester: sharedDeck.semester,
@@ -344,7 +343,7 @@ export function CourseHubView({
         setActionStatus('You already upvoted this deck.');
       }
     } catch (err) {
-      setHubError(err instanceof Error ? err.message : 'Unable to upvote.');
+      setHubError(toFriendlyError(err, "Couldn't save your upvote right now—please sign in and try again."));
     }
   };
 
@@ -358,7 +357,7 @@ export function CourseHubView({
     setHubError(null);
     try {
       const effectiveBountyCents = attachBounty ? Math.max(100, qBountyCents) : 0;
-      const qId = await createCloudQuestion({
+      await createCloudQuestion({
         user,
         authorName: user.displayName || 'Student',
         university: qUniversity.trim() || userUniversity || 'Open Campus',
@@ -373,11 +372,11 @@ export function CourseHubView({
       setQBody('');
       setActionStatus(
         effectiveBountyCents > 0
-          ? `Posted question (${qId}) with escrowed ${formatMoney(effectiveBountyCents, qCurrency)} bounty.`
-          : `Posted question (${qId}) to Q&A Bounties (status: none).`
+          ? `Question posted with a protected ${formatMoney(effectiveBountyCents, qCurrency)} reward.`
+          : 'Your question has been posted!'
       );
     } catch (err) {
-      setHubError(err instanceof Error ? err.message : 'Failed to post question.');
+      setHubError(toFriendlyError(err, "Couldn't post your question right now—please sign in and try again."));
     } finally {
       setPostingQuestion(false);
     }
@@ -408,7 +407,7 @@ export function CourseHubView({
 
       if (!rubric.passed || rubric.aiQualityScore < 6) {
         setHubError(
-          `Blocked by AI Quality Pre-Check (${rubric.aiQualityScore}/10 — minimum 6/10 required): ${rubric.feedback}`
+          `Your answer needs a little more detail (${rubric.aiQualityScore}/10 — at least 6/10 needed): ${rubric.feedback}`
         );
         return;
       }
@@ -425,16 +424,16 @@ export function CourseHubView({
       });
       setAnswerBody('');
       setActionStatus(
-        `Verified Quality (${rubric.aiQualityScore}/10) — Answer published to ${selectedQuestion.courseCode}.`
+        `Quality Check Passed (${rubric.aiQualityScore}/10) — Your answer is now live in ${selectedQuestion.courseCode}.`
       );
     } catch (err) {
       if (
         err instanceof Error &&
         (err.message === 'MISSING_API_KEY' || err.message.includes('Settings (⚙️)'))
       ) {
-        setHubError('Please paste a valid Gemini API key (starts with AQ. or AIza...) in Settings (⚙️).');
+        setHubError('Please add your free AI key in Settings (⚙️) to check and post answers.');
       } else {
-        setHubError(err instanceof Error ? err.message : 'Unable to post answer.');
+        setHubError(toFriendlyError(err, "Couldn't post your answer right now—please sign in and try again."));
       }
     } finally {
       setCheckingQuality(false);
@@ -447,7 +446,7 @@ export function CourseHubView({
       return;
     }
     if (answer.authorId === user.uid) {
-      setHubError('Anti-collusion check: Question Authors cannot accept or release bounties to their own answers.');
+      setHubError('You cannot accept or send a reward to your own answer.');
       return;
     }
     setAcceptingAnswerId(answer.id);
@@ -467,13 +466,13 @@ export function CourseHubView({
         setWebhookProvider(payout.provider);
         setPayoutModalData(payout);
         setActionStatus(
-          `Question updated to paid and ${answer.authorName}'s answer accepted. Ready to trigger ${payout.provider === 'reloadly' ? 'Reloadly' : 'Tremendous'} webhook.`
+          `${answer.authorName}'s answer was accepted! Confirm reward delivery via ${payout.provider === 'reloadly' ? 'Reloadly' : 'Tremendous'}.`
         );
       } else {
-        setActionStatus(`Marked ${answer.authorName}'s answer as accepted.`);
+        setActionStatus(`Marked ${answer.authorName}'s answer as helpful and accepted.`);
       }
     } catch (err) {
-      setHubError(err instanceof Error ? err.message : 'Unable to accept answer.');
+      setHubError(toFriendlyError(err, "Couldn't accept this answer right now—please try again."));
     } finally {
       setAcceptingAnswerId(null);
     }
@@ -486,7 +485,7 @@ export function CourseHubView({
     try {
       const payoutDoc = await getQuestionPayout(question.id);
       if (!payoutDoc) {
-        setHubError('Payout settlement record was not found for this question.');
+        setHubError('Reward receipt was not found for this question.');
         return;
       }
       setWebhookProvider(payoutDoc.provider);
@@ -503,7 +502,7 @@ export function CourseHubView({
         status: 'fulfilled',
       });
     } catch (err) {
-      setHubError(err instanceof Error ? err.message : 'Unable to load payout record.');
+      setHubError(toFriendlyError(err, "Couldn't open reward details right now—please try again."));
     }
   };
 
@@ -533,11 +532,11 @@ export function CourseHubView({
       });
       const data = await safeResponseJson(res);
       if (!res.ok) {
-        throw new Error(data.error || 'Webhook trigger failed.');
+        throw new Error(data.error || "Couldn't send the reward right now.");
       }
       setWebhookReceipt(data as WebhookReceipt);
     } catch (err) {
-      setWebhookError(err instanceof Error ? err.message : 'Unable to dispatch webhook.');
+      setWebhookError(toFriendlyError(err, "Couldn't send the reward right now—please try again."));
     } finally {
       setTriggeringWebhook(false);
     }
@@ -553,8 +552,8 @@ export function CourseHubView({
           </h1>
           <p className="text-[15px] text-slate-600">
             {section === 'decks'
-              ? 'Discover public classmate decks organized by university and course code. Both Guests and signed-in students can import or fork any deck offline.'
-              : `Ask conceptual questions (${userDepartment}), attach optional gift card or airtime bounties, and reward AI-verified peer explanations.`}
+              ? 'Discover shared classmate study decks organized by school and course. Anyone can save or copy a deck to study offline—even without signing in.'
+              : `Ask tough study questions (${userDepartment}), optionally attach a gift card or airtime reward, and thank helpful classmates.`}
           </p>
         </div>
 
@@ -670,10 +669,10 @@ export function CourseHubView({
           {filteredDecks.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
               <h2 className="text-base font-semibold text-slate-900">
-                No public course decks published yet
+                No shared course decks yet
               </h2>
               <p className="text-sm text-slate-500 max-w-md mx-auto">
-                Open any deck in your local Library and choose &ldquo;Publish to Course Hub&rdquo; under Export &amp; Sync to share it with classmates.
+                Open any deck in your library and choose &ldquo;Share to Course Hub&rdquo; under Save &amp; Sync to share it with classmates.
               </p>
             </div>
           ) : (
@@ -709,8 +708,8 @@ export function CourseHubView({
                         onClick={() => void handleImportOrFork(deck, true)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
                       >
-                        <GitFork className="w-3.5 h-3.5" />
-                        Import / Fork Deck
+                        <Copy className="w-3.5 h-3.5" />
+                        Copy to My Library
                       </button>
 
                       <div className="flex items-center gap-1.5">
@@ -790,8 +789,8 @@ export function CourseHubView({
                     onClick={() => void handleImportOrFork(previewDeck, true)}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
                   >
-                    <GitFork className="w-3.5 h-3.5" />
-                    Fork &amp; Customize
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy to My Library
                   </button>
                   <button
                     type="button"
@@ -799,7 +798,7 @@ export function CourseHubView({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Import to Local Library
+                    Save Offline
                   </button>
                 </div>
               </div>
@@ -854,11 +853,16 @@ export function CourseHubView({
                               : 'text-amber-700'
                           }`}
                         >
-                          {formatMoney(q.bountyCents, q.currency)} · {q.bountyStatus}
+                          {formatMoney(q.bountyCents, q.currency)} ·{' '}
+                          {q.bountyStatus === 'paid'
+                            ? 'Reward Sent'
+                            : q.bountyStatus === 'escrowed'
+                            ? 'Reward Active'
+                            : 'Open'}
                         </span>
                       ) : (
                         <span className="font-mono-tabular text-slate-400 shrink-0">
-                          {q.bountyStatus}
+                          Open Q&amp;A
                         </span>
                       )}
                     </div>
@@ -884,10 +888,10 @@ export function CourseHubView({
               <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
                 <MessageSquare className="w-6 h-6 text-slate-400 mx-auto" />
                 <p className="text-sm font-medium text-slate-900">
-                  Select a thread to view answers or claim a bounty
+                  Select a question to read answers or help a classmate
                 </p>
                 <p className="text-xs text-slate-500">
-                  All peer answers pass a Gemini AI Quality Pre-Check (clarity, accuracy, relevance ≥ 6/10) before publishing.
+                  Every answer gets a quick quality check for clarity, accuracy, and relevance before it appears.
                 </p>
               </div>
             ) : (
@@ -907,12 +911,17 @@ export function CourseHubView({
                           }`}
                         >
                           <ShieldCheck className="w-4 h-4" />
-                          {formatMoney(selectedQuestion.bountyCents, selectedQuestion.currency)} Bounty (
-                          {selectedQuestion.bountyStatus})
+                          {formatMoney(selectedQuestion.bountyCents, selectedQuestion.currency)} Reward (
+                          {selectedQuestion.bountyStatus === 'paid'
+                            ? 'Sent'
+                            : selectedQuestion.bountyStatus === 'escrowed'
+                            ? 'Protected'
+                            : 'Open'}
+                          )
                         </span>
                       ) : (
                         <span className="font-mono-tabular text-slate-500">
-                          Open Q&amp;A (status: {selectedQuestion.bountyStatus})
+                          Open Q&amp;A
                         </span>
                       )}
 
@@ -924,7 +933,7 @@ export function CourseHubView({
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100"
                           >
                             <Send className="w-3 h-3" />
-                            Payout Webhook
+                            Send Reward Details
                           </button>
                         )}
                     </div>
@@ -942,12 +951,12 @@ export function CourseHubView({
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold text-slate-900">
-                      Peer Answers ({answers.length})
+                      Classmate Answers ({answers.length})
                     </h3>
                     {user?.uid === selectedQuestion.authorId &&
                       selectedQuestion.bountyStatus === 'escrowed' && (
                         <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-                          Payout Rail:
+                          Reward Method:
                           <select
                             value={payoutProvider}
                             onChange={(e) =>
@@ -964,7 +973,7 @@ export function CourseHubView({
 
                   {answers.length === 0 ? (
                     <p className="text-xs text-slate-500 py-2">
-                      No verified peer answers yet. Submit an explanation below to earn quality verification and claim any escrowed bounty.
+                      No answers yet. Write a clear explanation below to help a classmate and earn any available reward.
                     </p>
                   ) : (
                     answers.map((ans) => {
@@ -1025,8 +1034,8 @@ export function CourseHubView({
                                   disabled={isSelfAuthored || acceptingAnswerId === ans.id}
                                   title={
                                     isSelfAuthored
-                                      ? 'Anti-collusion check: you cannot accept your own answer.'
-                                      : 'Accept this answer and release any escrowed bounty'
+                                      ? 'You cannot accept your own answer.'
+                                      : 'Accept this answer and send any reward'
                                   }
                                   onClick={() => void handleAcceptAnswer(ans)}
                                   className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
@@ -1037,11 +1046,11 @@ export function CourseHubView({
                                 >
                                   {isSelfAuthored && <Lock className="w-3 h-3" />}
                                   {acceptingAnswerId === ans.id
-                                    ? 'Releasing...'
+                                    ? 'Sending...'
                                     : isSelfAuthored
-                                    ? 'Accept Answer & Release Bounty (Disabled: Own Answer)'
+                                    ? 'Your Own Answer'
                                     : selectedQuestion.bountyCents > 0
-                                    ? 'Accept Answer & Release Bounty'
+                                    ? 'Accept & Send Reward'
                                     : 'Accept Answer'}
                                 </button>
                               )}
@@ -1050,7 +1059,7 @@ export function CourseHubView({
 
                           <MarkdownRenderer content={ans.bodyMarkdown} />
                           <p className="text-[11px] text-slate-500">
-                            Rubric Evaluation: <InlineFormattedText text={ans.aiFeedback} />
+                            Quality Check: <InlineFormattedText text={ans.aiFeedback} />
                           </p>
                         </div>
                       );
@@ -1066,7 +1075,7 @@ export function CourseHubView({
                       className="pt-4 border-t border-slate-100 space-y-3"
                     >
                       <label className="block text-xs font-semibold text-slate-800">
-                        Write Your Conceptual Explanation
+                        Write Your Explanation
                       </label>
                       <textarea
                         rows={4}
@@ -1074,7 +1083,7 @@ export function CourseHubView({
                         minLength={10}
                         value={answerBody}
                         onChange={(e) => setAnswerBody(e.target.value)}
-                        placeholder="Explain the step-by-step reasoning clearly. Gemini pre-check scores Clarity, Accuracy, and Relevance (1–10) and blocks low-effort answers below 6/10..."
+                        placeholder="Explain your answer step by step so any classmate can follow along..."
                         className="w-full p-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                       />
 
@@ -1090,7 +1099,7 @@ export function CourseHubView({
                             <span>
                               {rubricPreview.passed
                                 ? `Verified Quality (${rubricPreview.aiQualityScore}/10)`
-                                : `Revision Needed (${rubricPreview.aiQualityScore}/10 · Minimum 6/10)`}
+                                : `Needs More Detail (${rubricPreview.aiQualityScore}/10 · At least 6/10)`}
                             </span>
                             <span className="font-mono-tabular">
                               Clarity {rubricPreview.clarityScore}/10 · Accuracy{' '}
@@ -1106,7 +1115,7 @@ export function CourseHubView({
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-slate-500">
-                          Minimum 6/10 AI quality score required · Anti-collusion enforced
+                          Answers are checked for clarity and helpfulness before posting
                         </span>
                         <button
                           type="submit"
@@ -1114,7 +1123,7 @@ export function CourseHubView({
                           className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
                         >
                           {checkingQuality && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          {checkingQuality ? 'Checking Answer Quality...' : 'Submit Verified Answer'}
+                          {checkingQuality ? 'Checking Answer...' : 'Post Answer'}
                         </button>
                       </div>
                     </form>
@@ -1247,7 +1256,7 @@ export function CourseHubView({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Details (Markdown supported)
+                Details
               </label>
               <textarea
                 rows={4}
@@ -1255,15 +1264,15 @@ export function CourseHubView({
                 minLength={5}
                 value={qBody}
                 onChange={(e) => setQBody(e.target.value)}
-                placeholder="Include what you've tried and where the lecture slide explanation gets confusing..."
+                placeholder="Include what you've tried and which part is confusing..."
                 className="w-full p-3 text-sm border border-slate-200 rounded-lg"
               />
             </div>
 
             {attachBounty && (
               <p className="text-xs text-slate-500">
-                Escrow summary: {formatMoney(qBountyCents, qCurrency)} reward +{' '}
-                <span className="font-mono-tabular">6%</span> ({formatMoney(Math.round(qBountyCents * 0.06), qCurrency)}) platform fulfillment fee (sandbox escrow).
+                Reward summary: {formatMoney(qBountyCents, qCurrency)} gift +{' '}
+                <span className="font-mono-tabular">6%</span> ({formatMoney(Math.round(qBountyCents * 0.06), qCurrency)}) service fee.
               </p>
             )}
 
@@ -1280,14 +1289,14 @@ export function CourseHubView({
                 disabled={postingQuestion}
                 className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50"
               >
-                {postingQuestion ? 'Posting...' : 'Publish Question'}
+                {postingQuestion ? 'Posting...' : 'Post Question'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Payout Confirmation & Firebase Cloud Function Webhook Modal (UC17) */}
+      {/* Reward Delivery Confirmation Modal */}
       {payoutModalData && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <form
@@ -1298,10 +1307,10 @@ export function CourseHubView({
               <div className="space-y-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                   <CheckCircle2 className="w-4 h-4" />
-                  Bounty Status Updated: paid
+                  Answer Accepted &amp; Reward Approved
                 </span>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Payout Confirmation &amp; Webhook Dispatch
+                  Send Classmate Reward
                 </h2>
               </div>
               <button
@@ -1328,7 +1337,7 @@ export function CourseHubView({
                 </p>
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <p className="text-slate-500">Settlement Ref</p>
+                <p className="text-slate-500">Receipt Code</p>
                 <p className="font-mono-tabular font-semibold text-slate-900 mt-0.5 truncate">
                   {payoutModalData.txRef}
                 </p>
@@ -1338,7 +1347,7 @@ export function CourseHubView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Cloud Function Payout Rail
+                  Reward Service
                 </label>
                 <select
                   value={webhookProvider}
@@ -1370,35 +1379,23 @@ export function CourseHubView({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-slate-700">
-                Firebase Cloud Function Webhook Payload Preview
-              </p>
-              <pre className="p-3 bg-slate-900 text-slate-100 rounded-lg text-[11px] font-mono-tabular overflow-x-auto leading-relaxed">
-                {JSON.stringify(
-                  {
-                    event: 'bounty.payout.released',
-                    txRef: payoutModalData.txRef,
-                    questionId: payoutModalData.questionId,
-                    provider: webhookProvider,
-                    amountCents: payoutModalData.amountCents,
-                    currency: payoutModalData.currency,
-                    winnerId: payoutModalData.winnerId,
-                  },
-                  null,
-                  2
-                )}
-              </pre>
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">
+              Ready to send{' '}
+              <strong className="text-slate-900">
+                {formatMoney(payoutModalData.amountCents, payoutModalData.currency)}
+              </strong>{' '}
+              to <strong className="text-slate-900">{payoutModalData.winnerName}</strong> using{' '}
+              <strong className="text-slate-900">
+                {webhookProvider === 'reloadly' ? 'Reloadly' : 'Tremendous'}
+              </strong>
+              .
             </div>
 
             {webhookReceipt && (
               <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1">
                 <p className="font-semibold flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                  Webhook Triggered ({webhookReceipt.mode === 'live_webhook' ? 'Live Endpoint' : 'Cloud Function Simulation'} · HTTP {webhookReceipt.statusCode})
-                </p>
-                <p className="font-mono-tabular text-[11px] truncate opacity-80">
-                  Endpoint: {webhookReceipt.endpoint}
+                  Reward delivery confirmed!
                 </p>
                 {webhookReceipt.message && <p>{webhookReceipt.message}</p>}
               </div>
@@ -1426,17 +1423,17 @@ export function CourseHubView({
                 ) : (
                   <Send className="w-3.5 h-3.5" />
                 )}
-                {triggeringWebhook ? 'Triggering Webhook...' : 'Trigger Payout Webhook'}
+                {triggeringWebhook ? 'Sending Reward...' : 'Send Reward Now'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Payout Receipts if user earned any */}
+      {/* Reward Receipts if user earned any */}
       {payouts.length > 0 && section === 'bounties' && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">Your Voucher Payout Receipts</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Your Reward Receipts</h3>
           <div className="divide-y divide-slate-100">
             {payouts.map((p) => {
               const matchedQuestion = questions.find((q) => q.id === p.questionId);
@@ -1451,11 +1448,11 @@ export function CourseHubView({
                     </p>
                     <p className="font-mono-tabular text-slate-500 flex items-center gap-1.5">
                       <Copy className="w-3 h-3" />
-                      Ref: {p.txRef}
+                      Receipt: {p.txRef}
                     </p>
                   </div>
                   <span className="font-mono-tabular font-semibold text-emerald-700">
-                    +{formatMoney(p.amountCents, receiptCurrency)} ({p.status})
+                    +{formatMoney(p.amountCents, receiptCurrency)} ({p.status === 'fulfilled' ? 'Sent' : 'Pending'})
                   </span>
                 </div>
               );

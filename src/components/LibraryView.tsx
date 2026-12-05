@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { LocalCard, LocalDeck, LocalQuizQuestion } from '../lib/db.ts';
 import { importStudyPalJsonFile } from '../lib/exportUtils.ts';
+import { toFriendlyError } from '../lib/friendlyErrors.ts';
 import { getHoursUntilExam, isCardDue, isCramRecommended } from '../lib/fsrsEngine.ts';
 
 interface LibraryViewProps {
@@ -52,7 +53,12 @@ export function LibraryView({
       );
       await onImportedDecks(res.importedDeckIds);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Failed to import JSON deck.');
+      setImportError(
+        toFriendlyError(
+          err,
+          "This file couldn't be opened—please choose a valid StudyPal Backup File."
+        )
+      );
     }
   };
 
@@ -103,7 +109,7 @@ export function LibraryView({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <label className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-sm font-medium text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap">
             <Upload className="w-4 h-4" />
-            Open Saved Deck
+            Open Backup File
             <input
               type="file"
               accept=".json,application/json"
@@ -206,7 +212,7 @@ export function LibraryView({
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-slate-900">No study decks match your filter</h2>
             <p className="text-sm text-slate-500 max-w-md mx-auto">
-              Drop a lecture PDF, paste your notes, or record a voice memo to generate citation-grounded flashcards and quizzes in seconds.
+              Upload a PDF, Word doc, or note photo, paste your notes, or record a voice memo to create flashcards and quizzes in seconds.
             </p>
           </div>
           <button

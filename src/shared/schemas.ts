@@ -72,7 +72,7 @@ export function checkExamIntegrity(text: string): { allowed: boolean; reason?: s
       return {
         allowed: false,
         reason:
-          'Academic Integrity Warning: this input appears to contain live graded examination material or a direct test-answering request. StudyPal only generates study guides, flashcards, and practice quizzes from lecture notes, slides, and permitted study materials.',
+          'Study Materials Only: this looks like a live graded test or a direct request for exam answers. StudyPal only creates study guides, flashcards, and practice quizzes from lecture notes, slides, and study materials.',
       };
     }
   }

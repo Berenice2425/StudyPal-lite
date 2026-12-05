@@ -927,7 +927,7 @@ export function generateFallbackStudyKit(
   markdown += isMathScience
     ? `## Formula Mastery Checklist\n\n`
     : `## High-Yield Exam Review Checklist\n\n`;
-  markdown += `- [ ] Practice all ${flashcards.length} active-recall flashcards using Spaced Repetition.\n`;
+  markdown += `- [ ] Practice all ${flashcards.length} active-recall flashcards using Smart Daily Review.\n`;
   markdown += `- [ ] Complete the ${quiz.length}-question practice quiz and verify units and derivations.\n`;
   markdown += `- [ ] Review core equations, laws, and definitions above prior to your exam date.\n`;
 

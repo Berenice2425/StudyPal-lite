@@ -67,21 +67,21 @@ export function SettingsModal({ onClose, onKeyUpdated }: SettingsModalProps) {
               rel="noopener noreferrer"
               className="font-semibold text-sky-700 hover:text-sky-800 underline inline-flex items-center gap-1"
             >
-              Get a free Gemini key in 30 seconds from Google AI Studio →
+              Get a free AI key in 30 seconds from Google AI Studio →
             </a>
             <ol className="list-decimal list-inside space-y-1 text-slate-700 leading-relaxed">
-              <li>Sign in with your Google account and click &quot;Create API key&quot;.</li>
-              <li>Copy the key (starts with AQ. or AIza...) and paste it below.</li>
+              <li>Sign in with your Google account and click &quot;Create key&quot;.</li>
+              <li>Copy your key (starts with AQ. or AIza...) and paste it below.</li>
               <li>Click Save — it stays saved in your browser so you only do this once!</li>
             </ol>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-800 mb-1">
-              Custom AI Key (Optional)
+              Optional Free AI Key
             </label>
             <p className="text-xs text-slate-500 mb-2 leading-relaxed">
-              StudyPal works out of the box using built-in AI. If you prefer using your own Gemini key, enter it here securely on your device.
+              StudyPal works right away using Built-in Study Mode. Add a free Google AI key here anytime for deeper summaries, handwriting reading, and audio notes.
             </p>
             <input
               type="password"

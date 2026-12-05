@@ -138,11 +138,11 @@ export async function importStudyPalJsonFile(file: File): Promise<ImportedDeckRe
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    throw new Error('Selected file is not valid JSON.');
+    throw new Error("This file couldn't be read—please choose a valid StudyPal Backup File.");
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Invalid StudyPal JSON format.');
+    throw new Error("This doesn't look like a valid StudyPal Backup File.");
   }
 
   const obj = parsed as Record<string, unknown>;
@@ -155,7 +155,7 @@ export async function importStudyPalJsonFile(file: File): Promise<ImportedDeckRe
     : [];
 
   if (rawDecks.length === 0) {
-    throw new Error('No valid StudyPal deck found in this JSON file.');
+    throw new Error('No study decks were found inside this backup file.');
   }
 
   const rawCards: Record<string, unknown>[] = Array.isArray(obj.cards)

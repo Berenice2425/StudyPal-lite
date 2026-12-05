@@ -8,6 +8,7 @@ import {
   type CloudUserProfile,
   type PreferredCurrency,
 } from '../lib/firebase.ts';
+import { toFriendlyError } from '../lib/friendlyErrors.ts';
 
 interface OwnershipViewProps {
   decks: LocalDeck[];
@@ -78,9 +79,9 @@ export function OwnershipView({
         department: department.trim() || 'General Studies',
         preferredCurrency,
       });
-      setSavedMsg('Campus profile saved to Cloud Firestore.');
+      setSavedMsg('Campus profile saved.');
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Unable to save profile.');
+      setSaveError(toFriendlyError(err, 'Unable to save your campus profile right now.'));
     } finally {
       setSaving(false);
     }
@@ -90,10 +91,10 @@ export function OwnershipView({
     <div className="max-w-5xl mx-auto space-y-8">
       <div className="space-y-2 pb-6 border-b border-slate-200">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-          Campus Profile, Sync &amp; Open-Core Governance
+          Campus Profile &amp; Backup
         </h1>
         <p className="text-[15px] text-slate-600 max-w-2xl">
-          StudyPal is licensed under GNU AGPLv3. Your notes and flashcards stay local-first in IndexedDB with zero lock-in, and sync cleanly when you sign in.
+          Your notes and flashcards are always yours—saved privately on this device with zero lock-in, and backed up automatically when you sign in.
         </p>
       </div>
 
@@ -103,10 +104,10 @@ export function OwnershipView({
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-sky-600" />
-              Local IndexedDB Vault
+              Saved on This Device
             </h2>
             <p className="text-xs text-slate-500">
-              Persisted offline via Dexie.js directly on this device for both Guest and Google accounts.
+              Stored safely offline right in your browser for both Guest and Google accounts.
             </p>
           </div>
 
@@ -131,7 +132,7 @@ export function OwnershipView({
             className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
           >
             <Download className="w-3.5 h-3.5" />
-            Download Complete JSON Backup
+            Download StudyPal Backup File
           </button>
         </section>
 
@@ -142,7 +143,7 @@ export function OwnershipView({
               Campus Identity &amp; Reward Preferences
             </h2>
             <p className="text-xs text-slate-500">
-              Upgrade your Guest workspace with Google Sign-In to configure your university, department, and default bounty currency.
+              Sign in with Google to set your school, department, and preferred reward currency.
             </p>
           </div>
 
@@ -221,7 +222,7 @@ export function OwnershipView({
               </div>
               <div className="flex items-center justify-between pt-1">
                 <span className="text-xs font-mono-tabular text-slate-500">
-                  Tier: {profile?.proTier ? 'StudyPal Pro' : 'Community Free ($0)'}
+                  Plan: {profile?.proTier ? 'StudyPal Pro' : 'Free Plan ($0)'}
                 </span>
                 <button
                   type="submit"
@@ -245,15 +246,15 @@ export function OwnershipView({
         </section>
       </div>
 
-      {/* Open-Core Monetization & Governance Table */}
+      {/* Student Plans & Features */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Transparent Open-Core Structure (GNU AGPLv3)
+              StudyPal Plans &amp; Features
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Built for high school and university students with zero paywalls on core study workflows.
+              Built for secondary school and university students—all core study tools are completely free.
             </p>
           </div>
         </div>
@@ -261,31 +262,31 @@ export function OwnershipView({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50">
-                <th className="py-3 px-6">Tier / Stream</th>
-                <th className="py-3 px-6">Pricing</th>
-                <th className="py-3 px-6">Included Capabilities</th>
+                <th className="py-3 px-6">Plan</th>
+                <th className="py-3 px-6">Price</th>
+                <th className="py-3 px-6">What&apos;s Included</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
               <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Community / Local-First</td>
+                <td className="py-3.5 px-6 font-semibold text-slate-900">Free Student Plan</td>
                 <td className="py-3.5 px-6 font-mono-tabular">$0 Forever</td>
                 <td className="py-3.5 px-6">
-                  Offline IndexedDB storage, FSRS spaced repetition, Cram Mode, Markdown/Anki export, and public Course Hub sharing.
+                  Offline device storage, smart daily review, Cram Mode, study note &amp; Anki downloads, and shared Course Hub decks.
                 </td>
               </tr>
               <tr>
                 <td className="py-3.5 px-6 font-semibold text-slate-900">StudyPal Pro</td>
                 <td className="py-3.5 px-6 font-mono-tabular">$3.99 – $4.99 / mo</td>
                 <td className="py-3.5 px-6">
-                  Cross-device Firestore sync, 500 managed AI generations/month, audio lecture transcription, and offline cache.
+                  Automatic cloud sync across devices, 500 smart study kits/month, audio lecture notes, and offline access.
                 </td>
               </tr>
               <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Peer Bounty Fee</td>
+                <td className="py-3.5 px-6 font-semibold text-slate-900">Classmate Q&amp;A Reward Fee</td>
                 <td className="py-3.5 px-6 font-mono-tabular">6% service fee</td>
                 <td className="py-3.5 px-6">
-                  Covers escrow processing and automated Reloadly / Tremendous digital gift card &amp; airtime payouts.
+                  Covers safe reward handling and instant digital gift card &amp; airtime payouts for helpful classmates.
                 </td>
               </tr>
             </tbody>

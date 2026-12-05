@@ -31,6 +31,7 @@ import {
   getActiveGeminiApiKey,
 } from '../lib/geminiBrowser.ts';
 import { generateFallbackStudyKit } from '../lib/fallbackStudyEngine.ts';
+import { toFriendlyError } from '../lib/friendlyErrors.ts';
 
 interface IngestViewProps {
   defaultUniversity: string;
@@ -187,17 +188,22 @@ export function IngestView({
       const fullPreview = pages.map((p) => p.text).join('\n');
       const integrity = checkExamIntegrity(fullPreview);
       if (!integrity.allowed) {
-        setIntegrityWarning(integrity.reason || 'Blocked by Academic Integrity Filter.');
+        setIntegrityWarning(
+          integrity.reason ||
+            'Please upload lecture notes or study materials rather than active test or exam papers.'
+        );
         setExtractedChunks([]);
         return;
       }
       const chunks = chunkExtractedPages(pages);
       setExtractedChunks(chunks);
       setStatusNote(
-        `Extracted ${pages.length} pages locally in your browser into ${chunks.length} context-preserving chunks.`
+        `Ready! Read ${pages.length} page${pages.length === 1 ? '' : 's'} from your PDF.`
       );
     } catch (err) {
-      setGuidanceNote(err instanceof Error ? err.message : 'Failed to parse PDF locally.');
+      setGuidanceNote(
+        toFriendlyError(err, "This PDF couldn't be read—try another PDF or paste your notes under Lecture Text.")
+      );
     } finally {
       setPdfProgress(null);
     }
@@ -221,7 +227,7 @@ export function IngestView({
           : (window as any).mammoth;
 
       if (!mammoth || typeof mammoth.extractRawText !== 'function') {
-        throw new Error('Word parser failed to initialize in this browser.');
+        throw new Error('Could not open this Word document in your browser.');
       }
 
       const arrayBuffer = await file.arrayBuffer();
@@ -234,17 +240,20 @@ export function IngestView({
       }
       const integrity = checkExamIntegrity(rawDocxText);
       if (!integrity.allowed) {
-        setIntegrityWarning(integrity.reason || 'Blocked by Academic Integrity Filter.');
+        setIntegrityWarning(
+          integrity.reason ||
+            'Please upload lecture notes or study materials rather than active test or exam papers.'
+        );
         setExtractedChunks([]);
         return;
       }
       const chunks = chunkPlainText(rawDocxText);
       setExtractedChunks(chunks);
-      setStatusNote(
-        `Extracted Word document locally in your browser into ${chunks.length} context-preserving chunk${chunks.length === 1 ? '' : 's'}.`
-      );
+      setStatusNote('Ready! Your Word document is loaded and ready to turn into a study kit.');
     } catch (err) {
-      setGuidanceNote(err instanceof Error ? err.message : 'Failed to parse Word (.docx) document locally.');
+      setGuidanceNote(
+        toFriendlyError(err, "This Word document couldn't be read—try another file or paste your notes under Lecture Text.")
+      );
     } finally {
       setParsingDocx(false);
     }
@@ -263,7 +272,7 @@ export function IngestView({
           : (window as any).Tesseract;
 
       if (!Tesseract || typeof Tesseract.recognize !== 'function') {
-        throw new Error('Browser OCR engine failed to initialize.');
+        throw new Error('Could not start photo text reading in this browser.');
       }
 
       const result = await Tesseract.recognize(file, 'eng', {
@@ -304,18 +313,18 @@ export function IngestView({
     if (activeKey) {
       setExtractedChunks([]);
       setStatusNote(
-        'Note photo attached! Click "Generate Grounded Study Kit" to read handwriting & equations with Gemini.'
+        'Note photo attached! Click "Create Study Kit" to read your handwriting and equations.'
       );
       return;
     }
 
-    // No Gemini key saved or offline mode -> run browser OCR via Tesseract.js
-    setStatusNote('Running browser OCR on your note photo...');
+    // No AI key saved or offline mode -> read photo text in the browser
+    setStatusNote('Reading text from your note photo...');
     try {
       const chunks = await runOcrOnImage(file);
       if (chunks.length === 0) {
         setGuidanceNote(
-          'Browser OCR could not extract enough readable text from this photo. Try retaking a brighter photo, pasting notes in Lecture Text, or adding a Gemini key in Settings ⚙️.'
+          'We could not read enough text from this photo. Try a brighter photo, paste notes in Lecture Text, or add a free AI key in Settings ⚙️.'
         );
         setStatusNote(null);
         return;
@@ -323,17 +332,20 @@ export function IngestView({
       const fullText = chunks.map((c) => c.text).join('\n');
       const integrity = checkExamIntegrity(fullText);
       if (!integrity.allowed) {
-        setIntegrityWarning(integrity.reason || 'Blocked by Academic Integrity Filter.');
+        setIntegrityWarning(
+          integrity.reason ||
+            'Please upload lecture notes or study materials rather than active test or exam papers.'
+        );
         setExtractedChunks([]);
         return;
       }
       setExtractedChunks(chunks);
       setStatusNote(
-        `Extracted handwritten/printed text via browser OCR (${chunks.length} section${chunks.length === 1 ? '' : 's'}). Click "Generate Grounded Study Kit" below!`
+        `Read text from your photo (${chunks.length} section${chunks.length === 1 ? '' : 's'})! Click "Create Study Kit" below.`
       );
     } catch (err) {
       setGuidanceNote(
-        err instanceof Error ? err.message : 'Browser OCR failed to read this photo.'
+        toFriendlyError(err, "This photo couldn't be read—try a clearer photo or paste your notes under Lecture Text.")
       );
       setStatusNote(null);
     }
@@ -374,24 +386,24 @@ export function IngestView({
     setIntegrityWarning(null);
 
     if (!getActiveGeminiApiKey() || offlineMode) {
-      setStatusNote(`Audio ready • ${name}. Click "Generate Grounded Study Kit" below to build your deck!`);
+      setStatusNote(`Audio ready • ${name}. Click "Create Study Kit" below to build your deck!`);
       return;
     }
 
-    setStatusNote(`Audio ready • ${name}. Transcribing lecture audio...`);
+    setStatusNote(`Audio ready • ${name}. Turning recording into notes...`);
     setTranscribing(true);
     try {
       const base64Audio = await blobToBase64(blob);
       const data = await transcribeAudioClient(base64Audio, mimeType);
       if (data.transcript && data.transcript.trim()) {
         setVoiceTranscript(data.transcript.trim());
-        setStatusNote(`Audio transcribed successfully! Review the transcript or click "Generate Grounded Study Kit".`);
+        setStatusNote(`Audio transcribed! Review your notes or click "Create Study Kit".`);
       } else {
-        setStatusNote(`Audio ready • ${name}. Ready to generate your study kit!`);
+        setStatusNote(`Audio ready • ${name}. Ready to create your study kit!`);
       }
     } catch {
       // Suppress intermediate transcription errors and keep audio ready for direct generation
-      setStatusNote(`Audio ready • ${name}. Click "Generate Grounded Study Kit" below to build your deck!`);
+      setStatusNote(`Audio ready • ${name}. Click "Create Study Kit" below to build your deck!`);
     } finally {
       setTranscribing(false);
     }
@@ -589,7 +601,7 @@ export function IngestView({
             durationSeconds: finalDuration,
           });
           setStatusNote(
-            'Live transcript captured! Review or edit below, or click "Generate Grounded Study Kit".'
+            'Live transcript captured! Review or edit below, or click "Create Study Kit".'
           );
           return;
         }
@@ -674,7 +686,10 @@ export function IngestView({
     if (combined.trim()) {
       const localIntegrity = checkExamIntegrity(combined);
       if (!localIntegrity.allowed) {
-        setIntegrityWarning(localIntegrity.reason || 'Blocked by Academic Integrity Filter.');
+        setIntegrityWarning(
+          localIntegrity.reason ||
+            'Please upload lecture notes or study materials rather than active test or exam papers.'
+        );
         return;
       }
     }
@@ -692,7 +707,7 @@ export function IngestView({
       if (offlineMode) {
         apiFallbackReason = 'Offline mode enabled';
       } else if (!activeKey) {
-        apiFallbackReason = 'No Gemini API key saved';
+        apiFallbackReason = 'No AI key saved';
       } else {
         try {
           if (hasUploadedImage && imageFileState) {
@@ -879,7 +894,7 @@ export function IngestView({
           Study Kit Generator
         </h1>
         <p className="text-[15px] text-slate-600">
-          Upload a PDF or Word doc (.docx), snap handwritten notes, paste class text, or record a voice transcript. Every study guide (with KaTeX math), 15–25 flashcards, and 10 quiz questions are strictly grounded in your material and saved offline automatically.
+          Upload a PDF or Word doc, snap handwritten notes, paste class notes, or record a voice memo. StudyPal turns your material into a clear study guide, 15–25 flashcards, and a 10-question practice quiz saved offline automatically.
         </p>
       </div>
 
@@ -946,7 +961,7 @@ export function IngestView({
               <Sigma className="w-3.5 h-3.5 text-slate-900 shrink-0" />
               <span>
                 <strong className="font-semibold text-slate-900">Math &amp; Science Formulas Mode:</strong>{' '}
-                Prioritizes equations, laws, theorems, units, chemical formulas, and calculation flashcards rendered with KaTeX notation.
+                Highlights equations, laws, theorems, units, chemical formulas, and calculation flashcards with crisp mathematical notation.
               </span>
             </div>
           )}
@@ -1058,13 +1073,13 @@ export function IngestView({
               {parsingDocx && (
                 <p className="inline-flex items-center gap-2 text-xs font-mono-tabular text-sky-700">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Extracting Word (.docx) text locally...
+                  Reading your Word document...
                 </p>
               )}
 
               {pdfProgress && (
                 <p className="text-xs font-mono-tabular text-sky-700">
-                  Extracting page {pdfProgress.current} of {pdfProgress.total}...
+                  Reading page {pdfProgress.current} of {pdfProgress.total}...
                 </p>
               )}
 
@@ -1072,7 +1087,7 @@ export function IngestView({
                 <div className="max-w-xs mx-auto space-y-1.5 pt-1">
                   <p className="inline-flex items-center gap-2 text-xs font-mono-tabular text-sky-700">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Running browser OCR... {ocrProgress ?? 0}%
+                    Reading text from photo... {ocrProgress ?? 0}%
                   </p>
                   <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                     <div
@@ -1189,7 +1204,7 @@ export function IngestView({
               {transcribing && (
                 <p className="inline-flex items-center gap-2 text-xs text-sky-700 font-medium">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Transcribing lecture audio with Gemini...
+                  Turning your recording into notes...
                 </p>
               )}
 
@@ -1275,7 +1290,7 @@ export function IngestView({
             >
               <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-semibold">Academic Integrity Filter Triggered</p>
+                <p className="font-semibold">Study Materials Only</p>
                 <p className="text-xs leading-relaxed text-amber-900">{integrityWarning}</p>
               </div>
             </div>
@@ -1291,8 +1306,8 @@ export function IngestView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
             <span className="text-xs text-slate-500">
               {offlineMode
-                ? `Offline Mode (${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'}) · Saved to IndexedDB`
-                : `${studyMode === 'math_science' ? 'Math & Science Formulas Mode (KaTeX)' : 'Balanced Study Kit'} · 15–25 Cards & 10-Q Quiz`}
+                ? `Offline Mode (${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'}) · Saved on your device`
+                : `${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'} · 15–25 Cards & 10-Q Quiz`}
             </span>
             <button
               type="submit"
@@ -1300,11 +1315,7 @@ export function IngestView({
               className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] text-sm font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
             >
               {generating && <Loader2 className="w-4 h-4 animate-spin" />}
-              {generating
-                ? 'Evaluating Integrity & Generating...'
-                : offlineMode
-                ? 'Save Offline Study Deck'
-                : 'Generate Grounded Study Kit'}
+              {generating ? 'Creating Study Kit...' : 'Create Study Kit'}
             </button>
           </div>
         </div>

@@ -33,6 +33,7 @@ import {
   type CloudUserProfile,
 } from './lib/firebase.ts';
 
+import { toFriendlyError } from './lib/friendlyErrors.ts';
 import { getActiveGeminiApiKey } from './lib/geminiBrowser.ts';
 
 type PrimaryTab = 'study-kit' | 'decks-notes' | 'course-hub' | 'qa-bounties';
@@ -146,7 +147,7 @@ function StudyPalShell() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled.');
+      setAuthError(toFriendlyError(err, 'Sign-in was cancelled. Please try again.'));
     }
   };
 
@@ -226,7 +227,7 @@ function StudyPalShell() {
             <span>Campus Profile &amp; Backup</span>
           </button>
           <p className="px-3 text-[11px] text-slate-500">
-            GNU AGPLv3 · Local IndexedDB
+            Saved Privately on This Device
           </p>
         </div>
       </aside>
@@ -258,7 +259,7 @@ function StudyPalShell() {
                 type="button"
                 onClick={offlineMode ? toggleOfflineMode : hasApiKey ? toggleOfflineMode : () => setShowSettingsModal(true)}
                 aria-pressed={offlineMode}
-                title={offlineMode ? 'Offline Only mode active' : hasApiKey ? 'AI Ready with active API key' : 'Click to setup free Gemini API key'}
+                title={offlineMode ? 'Offline Only mode active' : hasApiKey ? 'AI Ready with your saved key' : 'Click to add a free AI key'}
                 className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                   offlineMode
                     ? 'bg-amber-50 border-amber-300 text-amber-900'
@@ -280,7 +281,7 @@ function StudyPalShell() {
               <button
                 type="button"
                 onClick={() => setShowVaultModal(true)}
-                aria-label="Open local data backup and campus profile"
+                aria-label="Open campus profile and backup"
                 className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 bg-white/70 border border-blue-200 rounded-lg hover:bg-blue-100/80"
               >
                 <HardDrive className="w-4 h-4" />
@@ -289,8 +290,8 @@ function StudyPalShell() {
               <button
                 type="button"
                 onClick={() => setShowSettingsModal(true)}
-                aria-label="Open app settings and custom AI key"
-                title="Settings & Custom AI Key"
+                aria-label="Open app settings and AI key"
+                title="Settings & AI Key"
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-700 bg-white/70 border border-blue-200 rounded-lg hover:bg-blue-100/80 transition-colors"
               >
                 <Settings className="w-4 h-4" />
@@ -450,7 +451,7 @@ function StudyPalShell() {
           <div className="bg-blue-100 border border-blue-200 rounded-t-2xl sm:rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
-                Campus Profile &amp; Data Ownership
+                Campus Profile &amp; Backup
               </span>
               <button
                 type="button"
