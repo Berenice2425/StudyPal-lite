@@ -572,23 +572,10 @@ export function CourseHubView({
         </div>
       )}
 
-      {/* Search & University / Course Filters */}
-      {section === 'bounties' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="relative lg:col-span-5">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by school, course, or topic..."
-              className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-lg">
+      {/* Search & University / Course Filters (Course Hub) */}
+      {section === 'decks' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-center">
+          <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -599,7 +586,7 @@ export function CourseHubView({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="md:col-span-1 lg:col-span-2 flex flex-wrap items-center md:justify-end gap-2">
             <select
               aria-label="Filter by university"
               value={universityFilter}
@@ -807,8 +794,19 @@ export function CourseHubView({
       {/* SECTION 2: STUDY Q&A & STUDY STARS */}
       {section === 'bounties' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Question List */}
+          {/* Search + Question List */}
           <div className="lg:col-span-5 space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by school, course, or topic..."
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+            </div>
+
             {filteredQuestions.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-900">No questions posted yet</p>

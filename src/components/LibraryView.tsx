@@ -173,33 +173,35 @@ export function LibraryView({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-center">
+        <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search decks, course codes, or notes..."
+            placeholder="Search decks, courses, or notes..."
             className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-blue-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-600"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-blue-200/60 rounded-lg overflow-x-auto">
-          {courses.map((code) => (
-            <button
-              key={code}
-              type="button"
-              onClick={() => setCourseFilter(code)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                courseFilter === code
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {code === 'ALL' ? 'All Courses' : code}
-            </button>
-          ))}
+        <div className="md:col-span-1 lg:col-span-2 flex md:justify-end">
+          <div className="flex items-center gap-1 p-1 bg-blue-200/60 rounded-lg overflow-x-auto max-w-full">
+            {courses.map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setCourseFilter(code)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  courseFilter === code
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {code === 'ALL' ? 'All Courses' : code}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
