@@ -129,21 +129,26 @@ function StudyPalShell() {
   }, [refreshLocalDb]);
 
   useEffect(() => {
+    let active = true;
+    let authSeq = 0;
     let unsubProfile: (() => void) | null = null;
     const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++authSeq;
       if (unsubProfile) {
         unsubProfile();
         unsubProfile = null;
       }
       setUser(nextUser);
       if (nextUser) {
+        setAuthError(null);
         try {
           const p = await ensureUserProfile(nextUser);
+          if (!active || seq !== authSeq) return;
           setProfile(p);
           unsubProfile = subscribeUserProfile(
             nextUser.uid,
             (liveProfile) => {
-              if (liveProfile) setProfile(liveProfile);
+              if (active && seq === authSeq && liveProfile) setProfile(liveProfile);
             },
             (err) => {
               console.warn('Profile live sync warning:', err);
@@ -157,6 +162,8 @@ function StudyPalShell() {
       }
     });
     return () => {
+      active = false;
+      authSeq++;
       unsubAuth();
       if (unsubProfile) unsubProfile();
     };
@@ -175,22 +182,34 @@ function StudyPalShell() {
     }
   };
 
+  const handleSignOut = async () => {
+    try {
+      await signOutUser();
+    } catch (err) {
+      setAuthError(toFriendlyError(err, 'Could not sign out right now—please try again.'));
+    }
+  };
+
   const handleDeleteDeck = async (deckId: string) => {
-    await localDb.transaction(
-      'rw',
-      localDb.decks,
-      localDb.cards,
-      localDb.quizzes,
-      localDb.reviewLogs,
-      async () => {
-        await localDb.decks.delete(deckId);
-        await localDb.cards.where('deckId').equals(deckId).delete();
-        await localDb.quizzes.where('deckId').equals(deckId).delete();
-        await localDb.reviewLogs.where('deckId').equals(deckId).delete();
-      }
-    );
-    if (activeDeckId === deckId) setActiveDeckId(null);
-    await refreshLocalDb();
+    try {
+      await localDb.transaction(
+        'rw',
+        localDb.decks,
+        localDb.cards,
+        localDb.quizzes,
+        localDb.reviewLogs,
+        async () => {
+          await localDb.decks.delete(deckId);
+          await localDb.cards.where('deckId').equals(deckId).delete();
+          await localDb.quizzes.where('deckId').equals(deckId).delete();
+          await localDb.reviewLogs.where('deckId').equals(deckId).delete();
+        }
+      );
+      if (activeDeckId === deckId) setActiveDeckId(null);
+      await refreshLocalDb();
+    } catch (err) {
+      setAuthError(toFriendlyError(err, 'Could not delete that deck right now—please try again.'));
+    }
   };
 
   const selectTab = (tab: PrimaryTab) => {
@@ -324,7 +343,7 @@ function StudyPalShell() {
               {user ? (
                 <button
                   type="button"
-                  onClick={() => void signOutUser()}
+                  onClick={() => void handleSignOut()}
                   title="Sign out"
                   className="inline-flex items-center gap-2 px-3.5 min-h-[40px] text-xs font-medium text-slate-800 bg-blue-100/80 rounded-lg hover:bg-blue-200/70 transition-colors whitespace-nowrap shrink-0"
                 >

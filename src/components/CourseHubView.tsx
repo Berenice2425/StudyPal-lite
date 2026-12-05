@@ -469,6 +469,21 @@ export function CourseHubView({
     }
   };
 
+  const handleUpvoteAnswer = async (questionId: string, answerId: string) => {
+    if (!user) {
+      onRequestSignIn();
+      return;
+    }
+    setHubError(null);
+    try {
+      await upvoteCloudAnswer(questionId, answerId);
+    } catch (err) {
+      setHubError(
+        toFriendlyError(err, "Couldn't save your upvote right now—please sign in and try again.")
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -488,7 +503,7 @@ export function CourseHubView({
           <p className="text-[15px] text-slate-600">
             {section === 'decks'
               ? 'Discover shared classmate study decks organized by school and course. Anyone can save or copy a deck to study offline—even without signing in.'
-              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and earn Study Stars ⭐ attached to the clearest and correct answers- 🎉excellence is profitable!'}
+              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and earn Study Stars attached to the clearest and correct answers- 🎉excellence is profitable!'}
           </p>
         </div>
 
@@ -520,19 +535,19 @@ export function CourseHubView({
         )}
       </div>
 
-      {/* Compact Top Helpers ⭐ Bar */}
+      {/* Compact Top Helpers Bar */}
       {section === 'bounties' && (
         <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 shrink-0">
             <Trophy className="w-4 h-4 text-amber-600" />
             <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
-              Top Helpers ⭐
+              Top Helpers
             </span>
           </div>
 
           {topHelpers.length === 0 ? (
             <p className="text-xs text-slate-500">
-              Sign in and answer a classmate&apos;s question to climb the Top Helpers ⭐ board!
+              Sign in and answer a classmate&apos;s question to climb the Top Helpers board!
             </p>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -789,7 +804,7 @@ export function CourseHubView({
               <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-900">No questions posted yet</p>
                 <p className="text-xs text-slate-500">
-                  Post a question you need help with—and optionally attach bonus Study Stars ⭐ to recognize the clearest explanation.
+                  Post a question you need help with—and optionally attach bonus Study Stars to recognize the clearest explanation.
                 </p>
                 <button
                   type="button"
@@ -909,7 +924,7 @@ export function CourseHubView({
 
                   {answers.length === 0 ? (
                     <p className="text-xs text-slate-500 py-2">
-                      No answers yet. Write a clear explanation below to help a classmate and earn Study Stars ⭐!
+                      No answers yet. Write a clear explanation below to help a classmate and earn Study Stars!
                     </p>
                   ) : (
                     answers.map((ans) => {
@@ -953,11 +968,7 @@ export function CourseHubView({
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  user
-                                    ? void upvoteCloudAnswer(selectedQuestion.id, ans.id)
-                                    : onRequestSignIn()
-                                }
+                                onClick={() => void handleUpvoteAnswer(selectedQuestion.id, ans.id)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono-tabular text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
                               >
                                 <ArrowUp className="w-3 h-3" />
