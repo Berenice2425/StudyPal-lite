@@ -1,0 +1,395 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'university', 'department', 'preferredCurrency', 'proTier', 'aiCreditsRemaining', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'proTier', 'aiCreditsRemaining', 'createdAt', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
+        && data.preferredCurrency in ['USD', 'NGN', 'EUR', 'GBP']
+        && data.proTier is bool
+        && data.aiCreditsRemaining is number && data.aiCreditsRemaining >= 0 && data.aiCreditsRemaining <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeck(data) {
+      return data.keys().hasAll(['ownerId', 'ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'upvotes', 'cardsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
+        && data.courseCode is string && data.courseCode.size() >= 2 && data.courseCode.size() <= 24
+        && data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.markdownNotes is string && data.markdownNotes.size() <= 30000
+        && data.cards is list && data.cards.size() <= 100
+        && (data.cards.size() == 0 || data.cards[0] is map)
+        && data.quiz is list && data.quiz.size() <= 40
+        && (data.quiz.size() == 0 || data.quiz[0] is map)
+        && data.isPublic is bool
+        && data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 1000000
+        && data.cardsCount is number && data.cardsCount >= 0 && data.cardsCount <= 100
+        && (!('forkedFromId' in data) || isValidId(data.forkedFromId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedDeck(data) {
+      return data.keys().hasAll(['ownerId', 'ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'upvotes', 'cardsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
+        && data.course_code is string && data.course_code.size() >= 2 && data.course_code.size() <= 24
+        && data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.markdownNotes is string && data.markdownNotes.size() <= 30000
+        && data.cards is list && data.cards.size() <= 100
+        && (data.cards.size() == 0 || data.cards[0] is map)
+        && data.quiz is list && data.quiz.size() <= 40
+        && (data.quiz.size() == 0 || data.quiz[0] is map)
+        && data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 1000000
+        && data.cardsCount is number && data.cardsCount >= 0 && data.cardsCount <= 100
+        && (!('forkedFromId' in data) || isValidId(data.forkedFromId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeckUpvote(data) {
+      return data.keys().hasAll(['userId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'createdAt'])
+        && isValidId(data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'university', 'courseCode', 'title', 'bodyMarkdown', 'bountyCents', 'currency', 'bountyStatus', 'acceptedAnswerId', 'answersCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'university', 'courseCode', 'title', 'bodyMarkdown', 'bountyCents', 'currency', 'bountyStatus', 'acceptedAnswerId', 'answersCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
+        && data.courseCode is string && data.courseCode.size() >= 2 && data.courseCode.size() <= 24
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.bodyMarkdown is string && data.bodyMarkdown.size() >= 5 && data.bodyMarkdown.size() <= 10000
+        && data.bountyCents is number && data.bountyCents >= 0 && data.bountyCents <= 50000
+        && data.currency in ['USD', 'NGN', 'EUR', 'GBP']
+        && data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded']
+        && data.acceptedAnswerId is string && data.acceptedAnswerId.size() <= 128
+        && data.answersCount is number && data.answersCount >= 0 && data.answersCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnswer(data, qId) {
+      return data.keys().hasAll(['questionId', 'authorId', 'authorName', 'bodyMarkdown', 'aiQualityScore', 'aiFeedback', 'upvotes', 'isAccepted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['questionId', 'authorId', 'authorName', 'bodyMarkdown', 'aiQualityScore', 'aiFeedback', 'upvotes', 'isAccepted', 'createdAt', 'updatedAt'])
+        && isValidId(data.questionId) && data.questionId == qId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.bodyMarkdown is string && data.bodyMarkdown.size() >= 10 && data.bodyMarkdown.size() <= 10000
+        && data.aiQualityScore is number && data.aiQualityScore >= 0 && data.aiQualityScore <= 100
+        && data.aiFeedback is string && data.aiFeedback.size() <= 500
+        && data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 1000000
+        && data.isAccepted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayout(data, payoutId) {
+      return data.keys().hasAll(['questionId', 'payerId', 'winnerId', 'winnerName', 'provider', 'amountCents', 'platformFeeCents', 'txRef', 'status', 'createdAt'])
+        && data.keys().hasOnly(['questionId', 'payerId', 'winnerId', 'winnerName', 'provider', 'amountCents', 'platformFeeCents', 'txRef', 'status', 'createdAt'])
+        && isValidId(data.questionId) && data.questionId == payoutId
+        && isValidId(data.payerId)
+        && isValidId(data.winnerId)
+        && data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 80
+        && data.provider in ['reloadly', 'tremendous']
+        && data.amountCents is number && data.amountCents > 0 && data.amountCents <= 50000
+        && data.platformFeeCents is number && data.platformFeeCents >= 0 && data.platformFeeCents <= 10000
+        && data.txRef is string && data.txRef.size() >= 4 && data.txRef.size() <= 100
+        && data.status in ['fulfilled', 'pending']
+        && data.createdAt is timestamp;
+    }
+
+    // Users Collection (Owner-Only PII Isolation)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().proTier == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().proTier == existing().proTier
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'aiCreditsRemaining', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Private / Synced Cloud Decks Collection
+    match /decks/{deckId} {
+      allow get: if isValidId(deckId) && (resource.data.isPublic == true || (isSignedIn() && resource.data.ownerId == request.auth.uid));
+      allow list: if resource.data.isPublic == true || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(deckId)
+        && isVerifiedUser()
+        && isValidDeck(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().upvotes == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(deckId)
+        && isVerifiedUser()
+        && isValidDeck(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner edits deck content or visibility
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'cardsCount', 'updatedAt'])
+          )
+          ||
+          // Action 2: Authenticated peer upvotes a public deck atomically with upvote marker
+          (
+            existing().isPublic == true
+            && incoming().upvotes == existing().upvotes + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/decks/$(deckId)/upvotes/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(deckId) && isVerifiedUser() && existing().ownerId == request.auth.uid;
+
+      // Deck Upvotes Subcollection
+      match /upvotes/{uid} {
+        allow get: if isValidId(deckId) && isValidId(uid) && isOwner(uid);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(deckId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && isOwner(uid)
+          && isValidDeckUpvote(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/decks/$(deckId))
+          && get(/databases/$(database)/documents/decks/$(deckId)).data.isPublic == true
+          && getAfter(/databases/$(database)/documents/decks/$(deckId)).data.upvotes == get(/databases/$(database)/documents/decks/$(deckId)).data.upvotes + 1;
+        allow update, delete: if false;
+      }
+    }
+
+    // Public Course Hub Shared Decks Collection (UC11, UC12, UC13)
+    match /shared_decks/{deckId} {
+      allow get: if isValidId(deckId) && resource.data.upvotes >= 0;
+      allow list: if resource.data.upvotes >= 0;
+      allow create: if isValidId(deckId)
+        && isVerifiedUser()
+        && isValidSharedDeck(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().upvotes == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(deckId)
+        && isVerifiedUser()
+        && isValidSharedDeck(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner updates published Course Hub deck
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'cardsCount', 'updatedAt'])
+          )
+          ||
+          // Action 2: Authenticated student upvotes atomically once via upvote marker
+          (
+            incoming().upvotes == existing().upvotes + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/shared_decks/$(deckId)/upvotes/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(deckId) && isVerifiedUser() && existing().ownerId == request.auth.uid;
+
+      // Duplicate-Upvote Guard Subcollection
+      match /upvotes/{uid} {
+        allow get: if isValidId(deckId) && isValidId(uid) && isOwner(uid);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(deckId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && isOwner(uid)
+          && isValidDeckUpvote(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/shared_decks/$(deckId))
+          && getAfter(/databases/$(database)/documents/shared_decks/$(deckId)).data.upvotes == get(/databases/$(database)/documents/shared_decks/$(deckId)).data.upvotes + 1;
+        allow update, delete: if false;
+      }
+    }
+
+    // Questions Collection (Course Hub Q&A + Escrow Bounties)
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && resource.data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded'];
+      allow list: if resource.data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded'];
+      allow create: if isValidId(questionId)
+        && isVerifiedUser()
+        && isValidQuestion(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().acceptedAnswerId == ''
+        && incoming().answersCount == 0
+        && (
+          (incoming().bountyCents == 0 && incoming().bountyStatus == 'none')
+          || (incoming().bountyCents > 0 && incoming().bountyStatus == 'escrowed')
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(questionId)
+        && isVerifiedUser()
+        && isValidQuestion(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits question text while still open (non-terminal)
+          (
+            existing().authorId == request.auth.uid
+            && existing().bountyStatus in ['none', 'escrowed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'bodyMarkdown', 'courseCode', 'updatedAt'])
+          )
+          ||
+          // Action 2: Author accepts an answer (anti-collusion + atomic payout if escrowed)
+          (
+            existing().authorId == request.auth.uid
+            && existing().acceptedAnswerId == ''
+            && existing().bountyStatus in ['none', 'escrowed']
+            && incoming().acceptedAnswerId != ''
+            && isValidId(incoming().acceptedAnswerId)
+            && exists(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId))
+            && get(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.authorId != request.auth.uid
+            && getAfter(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.isAccepted == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bountyStatus', 'acceptedAnswerId', 'updatedAt'])
+            && (
+              (existing().bountyStatus == 'none' && incoming().bountyStatus == 'none')
+              || (
+                existing().bountyStatus == 'escrowed'
+                && incoming().bountyStatus == 'paid'
+                && existsAfter(/databases/$(database)/documents/payouts/$(questionId))
+              )
+            )
+          )
+          ||
+          // Action 3: Atomic answer count increment when a verified peer posts an answer
+          (
+            existing().bountyStatus in ['none', 'escrowed']
+            && incoming().answersCount == existing().answersCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['answersCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(questionId)
+        && isVerifiedUser()
+        && existing().authorId == request.auth.uid
+        && existing().bountyStatus == 'none'
+        && existing().answersCount == 0;
+
+      // Answers Subcollection
+      match /answers/{answerId} {
+        allow get: if isValidId(questionId) && isValidId(answerId) && resource.data.questionId == questionId;
+        allow list: if resource.data.questionId == questionId;
+        allow create: if isValidId(questionId)
+          && isValidId(answerId)
+          && isVerifiedUser()
+          && isValidAnswer(incoming(), questionId)
+          && incoming().authorId == request.auth.uid
+          && incoming().isAccepted == false
+          && incoming().upvotes == 0
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/questions/$(questionId))
+          && get(/databases/$(database)/documents/questions/$(questionId)).data.bountyStatus in ['none', 'escrowed']
+          && getAfter(/databases/$(database)/documents/questions/$(questionId)).data.answersCount == get(/databases/$(database)/documents/questions/$(questionId)).data.answersCount + 1;
+        allow update: if isValidId(questionId)
+          && isValidId(answerId)
+          && isVerifiedUser()
+          && isValidAnswer(incoming(), questionId)
+          && incoming().authorId == existing().authorId
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Question author marks answer as accepted atomically
+            (
+              existing().isAccepted == false
+              && incoming().isAccepted == true
+              && existing().authorId != request.auth.uid
+              && get(/databases/$(database)/documents/questions/$(questionId)).data.authorId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/questions/$(questionId)).data.acceptedAnswerId == answerId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isAccepted', 'updatedAt'])
+            )
+            ||
+            // Action 2: Peer upvotes answer
+            (
+              incoming().upvotes == existing().upvotes + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+    }
+
+    // Payouts Collection (Payer and Winner Isolation)
+    match /payouts/{payoutId} {
+      allow get: if isValidId(payoutId)
+        && isSignedIn()
+        && (resource.data.payerId == request.auth.uid || resource.data.winnerId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.payerId == request.auth.uid || resource.data.winnerId == request.auth.uid);
+      allow create: if isValidId(payoutId)
+        && isVerifiedUser()
+        && isValidPayout(incoming(), payoutId)
+        && incoming().payerId == request.auth.uid
+        && incoming().winnerId != request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/questions/$(payoutId))
+        && get(/databases/$(database)/documents/questions/$(payoutId)).data.authorId == request.auth.uid
+        && get(/databases/$(database)/documents/questions/$(payoutId)).data.bountyStatus == 'escrowed'
+        && getAfter(/databases/$(database)/documents/questions/$(payoutId)).data.bountyStatus == 'paid';
+      allow update, delete: if false;
+    }
+  }
+}
