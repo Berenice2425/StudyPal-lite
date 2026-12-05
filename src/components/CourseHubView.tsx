@@ -793,10 +793,10 @@ export function CourseHubView({
 
       {/* SECTION 2: STUDY Q&A & STUDY STARS */}
       {section === 'bounties' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Search + Question List */}
-          <div className="lg:col-span-5 space-y-3">
-            <div className="relative">
+        <div className="space-y-3">
+          {/* Search Bar aligned with question list column */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -806,86 +806,90 @@ export function CourseHubView({
                 className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
               />
             </div>
-
-            {filteredQuestions.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
-                <p className="text-sm font-medium text-slate-900">No questions posted yet</p>
-                <p className="text-xs text-slate-500">
-                  Post a question you need help with—and optionally attach bonus Study Stars to recognize the clearest explanation.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => (user ? setShowAskModal(true) : onRequestSignIn())}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Post First Question
-                </button>
-              </div>
-            ) : (
-              filteredQuestions.map((q) => {
-                const isSelected = selectedQuestion?.id === q.id;
-                const starReward = q.star_reward ?? 0;
-                const isSolved = q.acceptedAnswerId !== '' || q.bountyStatus === 'paid';
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => setSelectedQuestion(q)}
-                    className={`w-full text-left bg-white border rounded-xl p-4 space-y-2 transition-colors ${
-                      isSelected
-                        ? 'border-sky-600 ring-1 ring-sky-600'
-                        : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono-tabular font-semibold text-slate-700 truncate">
-                        {q.courseCode} · {q.university}
-                      </span>
-                      {isSolved ? (
-                        <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-emerald-700 shrink-0">
-                          {starReward > 0 && <span>+{starReward} ⭐ ·</span>}
-                          <span>Solved ✓</span>
-                        </span>
-                      ) : starReward > 0 ? (
-                        <span className="font-mono-tabular font-semibold text-amber-700 shrink-0">
-                          {starReward} ⭐ Reward
-                        </span>
-                      ) : (
-                        <span className="font-mono-tabular text-slate-400 shrink-0">
-                          Open Q&amp;A
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-sm font-semibold text-slate-900 leading-snug">
-                      <InlineFormattedText text={q.title} />
-                    </h3>
-                    <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span>{q.authorName}</span>
-                      <span className="inline-flex items-center gap-1 font-mono-tabular">
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        {q.answersCount}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
           </div>
 
-          {/* Question Detail & Answers */}
-          <div className="lg:col-span-7">
-            {!selectedQuestion ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-                <MessageSquare className="w-6 h-6 text-slate-400 mx-auto" />
-                <p className="text-sm font-medium text-slate-900">
-                  Select a question to read answers or help a classmate
-                </p>
-                <p className="text-xs text-slate-500">
-                  Every answer gets a quick quality check for clarity and helpfulness before it appears.
-                </p>
-              </div>
-            ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Question List */}
+            <div className="lg:col-span-5 space-y-3">
+              {filteredQuestions.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+                  <p className="text-sm font-medium text-slate-900">No questions posted yet</p>
+                  <p className="text-xs text-slate-500">
+                    Post a question you need help with—and optionally attach bonus Study Stars to recognize the clearest explanation.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => (user ? setShowAskModal(true) : onRequestSignIn())}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Post First Question
+                  </button>
+                </div>
+              ) : (
+                filteredQuestions.map((q) => {
+                  const isSelected = selectedQuestion?.id === q.id;
+                  const starReward = q.star_reward ?? 0;
+                  const isSolved = q.acceptedAnswerId !== '' || q.bountyStatus === 'paid';
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => setSelectedQuestion(q)}
+                      className={`w-full text-left bg-white border rounded-xl p-4 space-y-2 transition-colors ${
+                        isSelected
+                          ? 'border-sky-600 ring-1 ring-sky-600'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono-tabular font-semibold text-slate-700 truncate">
+                          {q.courseCode} · {q.university}
+                        </span>
+                        {isSolved ? (
+                          <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-emerald-700 shrink-0">
+                            {starReward > 0 && <span>+{starReward} ⭐ ·</span>}
+                            <span>Solved ✓</span>
+                          </span>
+                        ) : starReward > 0 ? (
+                          <span className="font-mono-tabular font-semibold text-amber-700 shrink-0">
+                            {starReward} ⭐ Reward
+                          </span>
+                        ) : (
+                          <span className="font-mono-tabular text-slate-400 shrink-0">
+                            Open Q&amp;A
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900 leading-snug">
+                        <InlineFormattedText text={q.title} />
+                      </h3>
+                      <div className="flex items-center justify-between text-xs text-slate-500">
+                        <span>{q.authorName}</span>
+                        <span className="inline-flex items-center gap-1 font-mono-tabular">
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          {q.answersCount}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Question Detail & Answers */}
+            <div className="lg:col-span-7">
+              {!selectedQuestion ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+                  <MessageSquare className="w-6 h-6 text-slate-400 mx-auto" />
+                  <p className="text-sm font-medium text-slate-900">
+                    Select a question to read answers or help a classmate
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Every answer gets a quick quality check for clarity and helpfulness before it appears.
+                  </p>
+                </div>
+              ) : (
               <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
                 <div className="space-y-3 border-b border-slate-100 pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
@@ -1083,6 +1087,7 @@ export function CourseHubView({
                   )}
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
