@@ -97,7 +97,6 @@ export function CourseHubView({
   mode,
   user,
   userUniversity,
-  userDepartment,
   userPreferredCurrency,
   onOpenSettings,
   onRequestSignIn,
@@ -553,7 +552,7 @@ export function CourseHubView({
           <p className="text-[15px] text-slate-600">
             {section === 'decks'
               ? 'Discover shared classmate study decks organized by school and course. Anyone can save or copy a deck to study offline—even without signing in.'
-              : `Ask tough study questions (${userDepartment}), optionally attach a gift card or airtime reward, and thank helpful classmates.`}
+              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and reward the best, clearest answer with airtime or a gift card.'}
           </p>
         </div>
 
@@ -816,7 +815,7 @@ export function CourseHubView({
               <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-900">No questions posted yet</p>
                 <p className="text-xs text-slate-500">
-                  Ask a tough conceptual question tagged with your University &amp; Course Code, and attach an optional micro-bounty.
+                  Post a question you need help with—and optionally add an airtime or gift card reward to recognize the clearest explanation.
                 </p>
                 <button
                   type="button"
