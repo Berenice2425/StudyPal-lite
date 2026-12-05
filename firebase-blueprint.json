@@ -30,6 +30,22 @@
         "aiCreditsRemaining": {
           "type": "number"
         },
+        "stars": {
+          "type": "number"
+        },
+        "starsInitialized": {
+          "type": "boolean"
+        },
+        "lastPledgedQuestionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "lastRewardQuestionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -236,6 +252,9 @@
         "bountyCents": {
           "type": "number"
         },
+        "star_reward": {
+          "type": "number"
+        },
         "currency": {
           "type": "string",
           "enum": ["USD", "NGN", "EUR", "GBP"]
@@ -361,12 +380,56 @@
         }
       },
       "required": ["questionId", "payerId", "winnerId", "winnerName", "provider", "amountCents", "platformFeeCents", "txRef", "status", "createdAt"]
+    },
+    "StarLeaderboardEntry": {
+      "title": "StarLeaderboardEntry",
+      "description": "Public non-PII Study Stars leaderboard entry for Top Helpers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "university": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "stars": {
+          "type": "number"
+        },
+        "lastPledgedQuestionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "lastRewardQuestionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "university", "stars", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-only student account profile."
+    },
+    "/star_leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/StarLeaderboardEntry" },
+      "description": "Public non-PII Study Stars ranking for Top Helpers bar."
     },
     "/decks/{deckId}": {
       "schema": { "$ref": "#/entities/Deck" },
@@ -386,7 +449,7 @@
     },
     "/questions/{questionId}": {
       "schema": { "$ref": "#/entities/Question" },
-      "description": "Course Hub Q&A threads and escrow bounty state."
+      "description": "Course Hub Study Q&A threads and Study Star reward state."
     },
     "/questions/{questionId}/answers/{answerId}": {
       "schema": { "$ref": "#/entities/Answer" },

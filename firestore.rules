@@ -29,14 +29,30 @@ service cloud.firestore {
     // Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll(['displayName', 'university', 'department', 'preferredCurrency', 'proTier', 'aiCreditsRemaining', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'proTier', 'aiCreditsRemaining', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'proTier', 'aiCreditsRemaining', 'stars', 'starsInitialized', 'lastPledgedQuestionId', 'lastRewardQuestionId', 'createdAt', 'updatedAt'])
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
         && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
         && data.preferredCurrency in ['USD', 'NGN', 'EUR', 'GBP']
         && data.proTier is bool
         && data.aiCreditsRemaining is number && data.aiCreditsRemaining >= 0 && data.aiCreditsRemaining <= 10000
+        && (!('stars' in data) || (data.stars is number && data.stars >= 0 && data.stars <= 1000000))
+        && (!('starsInitialized' in data) || data.starsInitialized is bool)
+        && (!('lastPledgedQuestionId' in data) || isValidId(data.lastPledgedQuestionId))
+        && (!('lastRewardQuestionId' in data) || isValidId(data.lastRewardQuestionId))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStarLeaderboardEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'university', 'stars', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'university', 'stars', 'lastPledgedQuestionId', 'lastRewardQuestionId', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
+        && data.stars is number && data.stars >= 0 && data.stars <= 1000000
+        && (!('lastPledgedQuestionId' in data) || isValidId(data.lastPledgedQuestionId))
+        && (!('lastRewardQuestionId' in data) || isValidId(data.lastRewardQuestionId))
         && data.updatedAt is timestamp;
     }
 
@@ -93,7 +109,7 @@ service cloud.firestore {
 
     function isValidQuestion(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'university', 'courseCode', 'title', 'bodyMarkdown', 'bountyCents', 'currency', 'bountyStatus', 'acceptedAnswerId', 'answersCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'university', 'courseCode', 'title', 'bodyMarkdown', 'bountyCents', 'currency', 'bountyStatus', 'acceptedAnswerId', 'answersCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'university', 'courseCode', 'title', 'bodyMarkdown', 'bountyCents', 'star_reward', 'currency', 'bountyStatus', 'acceptedAnswerId', 'answersCount', 'createdAt', 'updatedAt'])
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
@@ -101,6 +117,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
         && data.bodyMarkdown is string && data.bodyMarkdown.size() >= 5 && data.bodyMarkdown.size() <= 10000
         && data.bountyCents is number && data.bountyCents >= 0 && data.bountyCents <= 50000
+        && (!('star_reward' in data) || (data.star_reward is number && data.star_reward >= 0 && data.star_reward <= 1000))
         && data.currency in ['USD', 'NGN', 'EUR', 'GBP']
         && data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded']
         && data.acceptedAnswerId is string && data.acceptedAnswerId.size() <= 128
@@ -139,7 +156,7 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Users Collection (Owner-Only PII Isolation)
+    // Users Collection (Owner-Only PII Isolation + Verified Star Transfers)
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
       allow list: if false;
@@ -148,16 +165,125 @@ service cloud.firestore {
         && isOwner(uid)
         && isValidUserProfile(incoming())
         && incoming().proTier == false
+        && (!('stars' in incoming()) || incoming().stars == 100)
+        && (!('starsInitialized' in incoming()) || incoming().starsInitialized == true)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(uid)
         && isVerifiedUser()
-        && isOwner(uid)
         && isValidUserProfile(incoming())
         && incoming().proTier == existing().proTier
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'aiCreditsRemaining', 'updatedAt']);
+        && (
+          // Action 1: Owner edits profile info without changing stars
+          (
+            isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'university', 'department', 'preferredCurrency', 'aiCreditsRemaining', 'updatedAt'])
+          )
+          ||
+          // Action 2: Owner claims one-time starting 100 Study Stars on legacy profile
+          (
+            isOwner(uid)
+            && (!('starsInitialized' in existing()) || existing().starsInitialized == false)
+            && incoming().starsInitialized == true
+            && incoming().stars == (('stars' in existing() ? existing().stars : 0) + 100)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'starsInitialized', 'updatedAt'])
+          )
+          ||
+          // Action 3: Owner deducts pledged Study Stars atomically when posting a question
+          (
+            isOwner(uid)
+            && ('stars' in existing())
+            && incoming().stars >= 0
+            && incoming().stars < existing().stars
+            && ('lastPledgedQuestionId' in incoming())
+            && isValidId(incoming().lastPledgedQuestionId)
+            && existsAfter(/databases/$(database)/documents/questions/$(incoming().lastPledgedQuestionId))
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastPledgedQuestionId)).data.authorId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastPledgedQuestionId)).data.star_reward == existing().stars - incoming().stars
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'lastPledgedQuestionId', 'updatedAt'])
+          )
+          ||
+          // Action 4: Question author transfers pledged Study Stars to winning helper atomically
+          (
+            uid != request.auth.uid
+            && ('lastRewardQuestionId' in incoming())
+            && isValidId(incoming().lastRewardQuestionId)
+            && exists(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId))
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.authorId == request.auth.uid
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId == ''
+            && ('star_reward' in get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data)
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward > 0
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId != ''
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.bountyStatus == 'paid'
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)/answers/$(getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId)).data.authorId == uid
+            && incoming().stars == (('stars' in existing() ? existing().stars : 0) + get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'lastRewardQuestionId', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Public Study Stars Leaderboard (Non-PII Display Name, University, Star Balance)
+    match /star_leaderboard/{uid} {
+      allow get: if isValidId(uid) && resource.data.stars >= 0;
+      allow list: if resource.data.stars >= 0;
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidStarLeaderboardEntry(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(uid)
+            && existsAfter(/databases/$(database)/documents/users/$(uid))
+            && incoming().stars == getAfter(/databases/$(database)/documents/users/$(uid)).data.stars
+          )
+          ||
+          (
+            uid != request.auth.uid
+            && ('lastRewardQuestionId' in incoming())
+            && isValidId(incoming().lastRewardQuestionId)
+            && exists(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId))
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.authorId == request.auth.uid
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId == ''
+            && ('star_reward' in get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data)
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward > 0
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId != ''
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)/answers/$(getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId)).data.authorId == uid
+            && incoming().stars == get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward
+          )
+        );
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidStarLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(uid)
+            && existsAfter(/databases/$(database)/documents/users/$(uid))
+            && incoming().stars == getAfter(/databases/$(database)/documents/users/$(uid)).data.stars
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'university', 'stars', 'lastPledgedQuestionId', 'updatedAt'])
+          )
+          ||
+          (
+            uid != request.auth.uid
+            && ('lastRewardQuestionId' in incoming())
+            && isValidId(incoming().lastRewardQuestionId)
+            && exists(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId))
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.authorId == request.auth.uid
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId == ''
+            && ('star_reward' in get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data)
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward > 0
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId != ''
+            && getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.bountyStatus == 'paid'
+            && get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)/answers/$(getAfter(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.acceptedAnswerId)).data.authorId == uid
+            && incoming().stars == existing().stars + get(/databases/$(database)/documents/questions/$(incoming().lastRewardQuestionId)).data.star_reward
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'lastRewardQuestionId', 'updatedAt'])
+          )
+        );
       allow delete: if false;
     }
 
@@ -179,13 +305,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Owner edits deck content or visibility
           (
             existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'cardsCount', 'updatedAt'])
           )
           ||
-          // Action 2: Authenticated peer upvotes a public deck atomically with upvote marker
           (
             existing().isPublic == true
             && incoming().upvotes == existing().upvotes + 1
@@ -213,7 +337,7 @@ service cloud.firestore {
       }
     }
 
-    // Public Course Hub Shared Decks Collection (UC11, UC12, UC13)
+    // Public Course Hub Shared Decks Collection
     match /shared_decks/{deckId} {
       allow get: if isValidId(deckId) && resource.data.upvotes >= 0;
       allow list: if resource.data.upvotes >= 0;
@@ -231,13 +355,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Owner updates published Course Hub deck
           (
             existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'cardsCount', 'updatedAt'])
           )
           ||
-          // Action 2: Authenticated student upvotes atomically once via upvote marker
           (
             incoming().upvotes == existing().upvotes + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt'])
@@ -263,7 +385,7 @@ service cloud.firestore {
       }
     }
 
-    // Questions Collection (Course Hub Q&A + Escrow Bounties)
+    // Questions Collection (Study Q&A & Study Stars)
     match /questions/{questionId} {
       allow get: if isValidId(questionId) && resource.data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded'];
       allow list: if resource.data.bountyStatus in ['none', 'escrowed', 'paid', 'refunded'];
@@ -274,8 +396,23 @@ service cloud.firestore {
         && incoming().acceptedAnswerId == ''
         && incoming().answersCount == 0
         && (
-          (incoming().bountyCents == 0 && incoming().bountyStatus == 'none')
-          || (incoming().bountyCents > 0 && incoming().bountyStatus == 'escrowed')
+          (
+            incoming().bountyCents == 0
+            && (!('star_reward' in incoming()) || incoming().star_reward == 0)
+            && incoming().bountyStatus == 'none'
+          )
+          || (
+            ('star_reward' in incoming())
+            && incoming().star_reward > 0
+            && incoming().bountyCents == 0
+            && incoming().bountyStatus == 'escrowed'
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastPledgedQuestionId == questionId
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.stars == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.stars - incoming().star_reward
+          )
+          || (
+            incoming().bountyCents > 0
+            && incoming().bountyStatus == 'escrowed'
+          )
         )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -293,7 +430,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'bodyMarkdown', 'courseCode', 'updatedAt'])
           )
           ||
-          // Action 2: Author accepts an answer (anti-collusion + atomic payout if escrowed)
+          // Action 2: Author accepts best answer (anti-collusion + atomic Study Star transfer if star_reward > 0)
           (
             existing().authorId == request.auth.uid
             && existing().acceptedAnswerId == ''
@@ -304,11 +441,20 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.authorId != request.auth.uid
             && getAfter(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.isAccepted == true
             && incoming().diff(existing()).affectedKeys().hasOnly(['bountyStatus', 'acceptedAnswerId', 'updatedAt'])
+            && incoming().bountyStatus == 'paid'
             && (
-              (existing().bountyStatus == 'none' && incoming().bountyStatus == 'none')
+              (
+                (!('star_reward' in existing()) || existing().star_reward == 0)
+                && existing().bountyCents == 0
+              )
               || (
-                existing().bountyStatus == 'escrowed'
-                && incoming().bountyStatus == 'paid'
+                ('star_reward' in existing())
+                && existing().star_reward > 0
+                && getAfter(/databases/$(database)/documents/users/$(get(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.authorId)).data.lastRewardQuestionId == questionId
+                && getAfter(/databases/$(database)/documents/star_leaderboard/$(get(/databases/$(database)/documents/questions/$(questionId)/answers/$(incoming().acceptedAnswerId)).data.authorId)).data.lastRewardQuestionId == questionId
+              )
+              || (
+                existing().bountyCents > 0
                 && existsAfter(/databases/$(database)/documents/payouts/$(questionId))
               )
             )
@@ -352,7 +498,6 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Question author marks answer as accepted atomically
             (
               existing().isAccepted == false
               && incoming().isAccepted == true
@@ -362,7 +507,6 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['isAccepted', 'updatedAt'])
             )
             ||
-            // Action 2: Peer upvotes answer
             (
               incoming().upvotes == existing().upvotes + 1
               && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt'])
@@ -372,7 +516,7 @@ service cloud.firestore {
       }
     }
 
-    // Payouts Collection (Payer and Winner Isolation)
+    // Legacy Payouts Collection (Payer and Winner Isolation)
     match /payouts/{payoutId} {
       allow get: if isValidId(payoutId)
         && isSignedIn()

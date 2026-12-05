@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
-  Award,
   FileUp,
   Globe,
   HardDrive,
   Layers,
   LogOut,
   Settings,
+  Star,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -30,6 +30,7 @@ import {
   ensureUserProfile,
   signInWithGoogle,
   signOutUser,
+  subscribeUserProfile,
   type CloudUserProfile,
 } from './lib/firebase.ts';
 
@@ -47,7 +48,7 @@ const NAV_ITEMS: Array<{
   { id: 'study-kit', label: 'Study Kit', shortLabel: 'Study Kit', icon: FileUp },
   { id: 'decks-notes', label: 'Decks & Notes', shortLabel: 'Decks', icon: Layers },
   { id: 'course-hub', label: 'Course Hub', shortLabel: 'Course Hub', icon: Globe },
-  { id: 'qa-bounties', label: 'Q&A Bounties', shortLabel: 'Bounties', icon: Award },
+  { id: 'qa-bounties', label: 'Study Q&A & Stars', shortLabel: 'Study Q&A', icon: Star },
 ];
 
 function StudyPalShell() {
@@ -127,12 +128,26 @@ function StudyPalShell() {
   }, [refreshLocalDb]);
 
   useEffect(() => {
-    return onAuthStateChanged(auth, async (nextUser) => {
+    let unsubProfile: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
       setUser(nextUser);
       if (nextUser) {
         try {
           const p = await ensureUserProfile(nextUser);
           setProfile(p);
+          unsubProfile = subscribeUserProfile(
+            nextUser.uid,
+            (liveProfile) => {
+              if (liveProfile) setProfile(liveProfile);
+            },
+            (err) => {
+              console.warn('Profile live sync warning:', err);
+            }
+          );
         } catch (err) {
           console.error('Failed to ensure profile:', err);
         }
@@ -140,6 +155,10 @@ function StudyPalShell() {
         setProfile(null);
       }
     });
+    return () => {
+      unsubAuth();
+      if (unsubProfile) unsubProfile();
+    };
   }, []);
 
   const handleSignIn = async () => {
@@ -394,7 +413,7 @@ function StudyPalShell() {
               user={user}
               userUniversity={profile?.university || 'Open Campus'}
               userDepartment={profile?.department || 'General Studies'}
-              userPreferredCurrency={profile?.preferredCurrency || 'USD'}
+              userStars={profile?.stars ?? 100}
               onOpenSettings={() => setShowSettingsModal(true)}
               onRequestSignIn={() => void handleSignIn()}
               onImportedDeck={async (newId) => {
@@ -409,7 +428,7 @@ function StudyPalShell() {
               user={user}
               userUniversity={profile?.university || 'Open Campus'}
               userDepartment={profile?.department || 'General Studies'}
-              userPreferredCurrency={profile?.preferredCurrency || 'USD'}
+              userStars={profile?.stars ?? 100}
               onOpenSettings={() => setShowSettingsModal(true)}
               onRequestSignIn={() => void handleSignIn()}
               onImportedDeck={async (newId) => {

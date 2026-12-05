@@ -77,11 +77,11 @@ export const DIRTY_DOZEN_VECTORS: AdversarialVector[] = [
     payload: { upvotes: 999 },
   },
   {
-    name: 'Payout Third-Party Snooping',
-    collectionPath: '/payouts/q-paid',
-    operation: 'get',
+    name: 'Free Star Self-Minting',
+    collectionPath: '/users/auth-uid',
+    operation: 'update',
     expectedOutcome: 'PERMISSION_DENIED',
-    payload: { requesterId: 'third-party-uid' },
+    payload: { stars: 9999 },
   },
   {
     name: 'Oversized Document ID Poisoning',

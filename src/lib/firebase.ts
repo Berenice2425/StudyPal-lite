@@ -15,6 +15,7 @@ import {
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -107,8 +108,20 @@ export interface CloudUserProfile {
   preferredCurrency: PreferredCurrency;
   proTier: boolean;
   aiCreditsRemaining: number;
+  stars: number;
+  starsInitialized?: boolean;
+  lastPledgedQuestionId?: string;
+  lastRewardQuestionId?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+export interface StarLeaderboardEntry {
+  uid: string;
+  displayName: string;
+  university: string;
+  stars: number;
+  updatedAt?: Timestamp;
 }
 
 export interface CloudCardPayload {
@@ -175,6 +188,7 @@ export interface CloudQuestion {
   title: string;
   bodyMarkdown: string;
   bountyCents: number;
+  star_reward?: number;
   currency: 'USD' | 'NGN' | 'EUR' | 'GBP';
   bountyStatus: 'none' | 'escrowed' | 'paid' | 'refunded';
   acceptedAnswerId: string;
@@ -239,38 +253,161 @@ export async function ensureUserProfile(
 ): Promise<CloudUserProfile> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
+  const lbRef = doc(db, 'star_leaderboard', user.uid);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const existing = snap.data() as Partial<CloudUserProfile>;
+      const resolvedDisplayName = existing.displayName || user.displayName || 'Student';
+      const resolvedUniversity = existing.university || 'Open Campus';
+      let resolvedStars = typeof existing.stars === 'number' ? existing.stars : 0;
+
+      const lbSnap = await getDoc(lbRef);
+
+      if (existing.starsInitialized !== true) {
+        resolvedStars = resolvedStars + 100;
+        const batch = writeBatch(db);
+        batch.update(ref, {
+          stars: increment(100),
+          starsInitialized: true,
+          updatedAt: serverTimestamp(),
+        });
+        if (lbSnap.exists()) {
+          batch.update(lbRef, {
+            displayName: clampStr(resolvedDisplayName, 1, 80, 'Student'),
+            university: clampStr(resolvedUniversity, 1, 120, 'Open Campus'),
+            stars: resolvedStars,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(lbRef, {
+            uid: user.uid,
+            displayName: clampStr(resolvedDisplayName, 1, 80, 'Student'),
+            university: clampStr(resolvedUniversity, 1, 120, 'Open Campus'),
+            stars: resolvedStars,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      } else if (!lbSnap.exists()) {
+        await setDoc(lbRef, {
+          uid: user.uid,
+          displayName: clampStr(resolvedDisplayName, 1, 80, 'Student'),
+          university: clampStr(resolvedUniversity, 1, 120, 'Open Campus'),
+          stars: resolvedStars,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       return {
-        displayName: existing.displayName || user.displayName || 'Student',
-        university: existing.university || 'Open Campus',
+        displayName: resolvedDisplayName,
+        university: resolvedUniversity,
         department: existing.department || 'General Studies',
         preferredCurrency: existing.preferredCurrency || 'USD',
         proTier: Boolean(existing.proTier),
         aiCreditsRemaining:
           typeof existing.aiCreditsRemaining === 'number' ? existing.aiCreditsRemaining : 50,
+        stars: resolvedStars,
+        starsInitialized: true,
         createdAt: existing.createdAt as Timestamp,
         updatedAt: existing.updatedAt as Timestamp,
       };
     }
+
+    const cleanName = clampStr(user.displayName || 'Student', 1, 80, 'Student');
+    const cleanUni = clampStr(university, 1, 120, 'Open Campus');
     const profilePayload = {
-      displayName: clampStr(user.displayName || 'Student', 1, 80, 'Student'),
-      university: clampStr(university, 1, 120, 'Open Campus'),
+      displayName: cleanName,
+      university: cleanUni,
       department: clampStr(department, 1, 100, 'General Studies'),
       preferredCurrency,
       proTier: false,
       aiCreditsRemaining: 50,
+      stars: 100,
+      starsInitialized: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    await setDoc(ref, profilePayload);
+    const batch = writeBatch(db);
+    batch.set(ref, profilePayload);
+    batch.set(lbRef, {
+      uid: user.uid,
+      displayName: cleanName,
+      university: cleanUni,
+      stars: 100,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
     const created = await getDoc(ref);
     return created.data() as CloudUserProfile;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: CloudUserProfile | null) => void,
+  onErr?: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as Partial<CloudUserProfile>;
+      onData({
+        displayName: data.displayName || 'Student',
+        university: data.university || 'Open Campus',
+        department: data.department || 'General Studies',
+        preferredCurrency: data.preferredCurrency || 'USD',
+        proTier: Boolean(data.proTier),
+        aiCreditsRemaining:
+          typeof data.aiCreditsRemaining === 'number' ? data.aiCreditsRemaining : 50,
+        stars: typeof data.stars === 'number' ? data.stars : 100,
+        starsInitialized: Boolean(data.starsInitialized),
+        createdAt: data.createdAt as Timestamp,
+        updatedAt: data.updatedAt as Timestamp,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onErr?.(wrapped as Error);
+      }
+    }
+  );
+}
+
+export function subscribeTopStarHelpers(
+  onData: (entries: StarLeaderboardEntry[]) => void,
+  onErr?: (err: Error) => void
+): Unsubscribe {
+  const path = 'star_leaderboard';
+  const q = query(
+    collection(db, 'star_leaderboard'),
+    where('stars', '>=', 0),
+    orderBy('stars', 'desc'),
+    limit(3)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as StarLeaderboardEntry);
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onErr?.(wrapped as Error);
+      }
+    }
+  );
 }
 
 export async function updateUserProfile(
@@ -283,14 +420,35 @@ export async function updateUserProfile(
   }
 ): Promise<void> {
   const path = `users/${uid}`;
+  const cleanName = clampStr(input.displayName, 1, 80, 'Student');
+  const cleanUni = clampStr(input.university, 1, 120, 'Open Campus');
   try {
-    await updateDoc(doc(db, 'users', uid), {
-      displayName: clampStr(input.displayName, 1, 80, 'Student'),
-      university: clampStr(input.university, 1, 120, 'Open Campus'),
-      department: clampStr(input.department, 1, 100, 'General Studies'),
-      preferredCurrency: input.preferredCurrency,
-      updatedAt: serverTimestamp(),
-    });
+    const lbRef = doc(db, 'star_leaderboard', uid);
+    const lbSnap = await getDoc(lbRef);
+    if (lbSnap.exists()) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', uid), {
+        displayName: cleanName,
+        university: cleanUni,
+        department: clampStr(input.department, 1, 100, 'General Studies'),
+        preferredCurrency: input.preferredCurrency,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(lbRef, {
+        displayName: cleanName,
+        university: cleanUni,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(doc(db, 'users', uid), {
+        displayName: cleanName,
+        university: cleanUni,
+        department: clampStr(input.department, 1, 100, 'General Studies'),
+        preferredCurrency: input.preferredCurrency,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -576,29 +734,91 @@ export async function createCloudQuestion(input: {
   courseCode: string;
   title: string;
   bodyMarkdown: string;
-  bountyCents: number;
-  currency: 'USD' | 'NGN' | 'EUR' | 'GBP';
+  starReward: number;
 }): Promise<string> {
   const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const path = `questions/${questionId}`;
+  const starReward = Math.max(0, Math.min(1000, Math.round(input.starReward)));
+  const cleanName = clampStr(input.authorName, 1, 80, 'Student');
+  const cleanUni = clampStr(input.university, 1, 120, 'Open Campus');
+
   try {
-    await setDoc(doc(db, 'questions', questionId), {
-      authorId: input.user.uid,
-      authorName: clampStr(input.authorName, 1, 80, 'Student'),
-      university: clampStr(input.university, 1, 120, 'Open Campus'),
-      courseCode: clampStr(input.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
-      title: clampStr(input.title, 3, 160, 'Study Question'),
-      bodyMarkdown: clampStr(input.bodyMarkdown, 5, 10000, 'Details'),
-      bountyCents: Math.max(0, Math.min(50000, Math.round(input.bountyCents))),
-      currency: input.currency,
-      bountyStatus: input.bountyCents > 0 ? 'escrowed' : 'none',
-      acceptedAnswerId: '',
-      answersCount: 0,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (starReward > 0) {
+      const userRef = doc(db, 'users', input.user.uid);
+      const userSnap = await getDoc(userRef);
+      const currentStars =
+        userSnap.exists() && typeof userSnap.data()?.stars === 'number'
+          ? (userSnap.data().stars as number)
+          : 0;
+      if (currentStars < starReward) {
+        throw new Error(`You need ${starReward} Study Stars to pledge this reward (your balance is ${currentStars} ⭐).`);
+      }
+
+      const lbRef = doc(db, 'star_leaderboard', input.user.uid);
+      const lbSnap = await getDoc(lbRef);
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'questions', questionId), {
+        authorId: input.user.uid,
+        authorName: cleanName,
+        university: cleanUni,
+        courseCode: clampStr(input.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
+        title: clampStr(input.title, 3, 160, 'Study Question'),
+        bodyMarkdown: clampStr(input.bodyMarkdown, 5, 10000, 'Details'),
+        bountyCents: 0,
+        star_reward: starReward,
+        currency: 'USD',
+        bountyStatus: 'escrowed',
+        acceptedAnswerId: '',
+        answersCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(userRef, {
+        stars: increment(-starReward),
+        lastPledgedQuestionId: questionId,
+        updatedAt: serverTimestamp(),
+      });
+      if (lbSnap.exists()) {
+        batch.update(lbRef, {
+          stars: currentStars - starReward,
+          lastPledgedQuestionId: questionId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(lbRef, {
+          uid: input.user.uid,
+          displayName: cleanName,
+          university: cleanUni,
+          stars: currentStars - starReward,
+          lastPledgedQuestionId: questionId,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } else {
+      await setDoc(doc(db, 'questions', questionId), {
+        authorId: input.user.uid,
+        authorName: cleanName,
+        university: cleanUni,
+        courseCode: clampStr(input.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
+        title: clampStr(input.title, 3, 160, 'Study Question'),
+        bodyMarkdown: clampStr(input.bodyMarkdown, 5, 10000, 'Details'),
+        bountyCents: 0,
+        star_reward: 0,
+        currency: 'USD',
+        bountyStatus: 'none',
+        acceptedAnswerId: '',
+        answersCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     return questionId;
   } catch (error) {
+    if (error instanceof Error && error.message.includes('Study Stars')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -661,6 +881,68 @@ export interface AcceptedPayoutResult {
   currency: PreferredCurrency;
   txRef: string;
   status: 'fulfilled';
+}
+
+export async function acceptCloudAnswerWithStars(input: {
+  question: CloudQuestion;
+  answer: CloudAnswer;
+  askerUid: string;
+}): Promise<{ awardedStars: number; winnerName: string }> {
+  const { question, answer, askerUid } = input;
+  const path = `questions/${question.id}`;
+  if (answer.authorId === askerUid) {
+    throw new Error('You cannot accept your own answer.');
+  }
+
+  const starReward = Math.max(0, Math.round(question.star_reward ?? 0));
+  const winnerName = clampStr(answer.authorName, 1, 80, 'Student');
+
+  try {
+    const lbRef = doc(db, 'star_leaderboard', answer.authorId);
+    const lbSnap = starReward > 0 ? await getDoc(lbRef) : null;
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'questions', question.id, 'answers', answer.id), {
+      isAccepted: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.update(doc(db, 'questions', question.id), {
+      acceptedAnswerId: answer.id,
+      bountyStatus: 'paid',
+      updatedAt: serverTimestamp(),
+    });
+
+    if (starReward > 0) {
+      batch.update(doc(db, 'users', answer.authorId), {
+        stars: increment(starReward),
+        lastRewardQuestionId: question.id,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (lbSnap && lbSnap.exists()) {
+        batch.update(lbRef, {
+          stars: increment(starReward),
+          lastRewardQuestionId: question.id,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(lbRef, {
+          uid: answer.authorId,
+          displayName: winnerName,
+          university: clampStr(question.university, 1, 120, 'Open Campus'),
+          stars: starReward,
+          lastRewardQuestionId: question.id,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await batch.commit();
+    return { awardedStars: starReward, winnerName };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function acceptCloudAnswerWithPayout(input: {

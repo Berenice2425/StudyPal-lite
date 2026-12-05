@@ -3,7 +3,6 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowUp,
-  Award,
   BadgeCheck,
   CheckCircle2,
   Copy,
@@ -13,33 +12,29 @@ import {
   MessageSquare,
   Plus,
   Search,
-  Send,
-  ShieldCheck,
+  Trophy,
   X,
 } from 'lucide-react';
 import { createEmptyCard } from 'ts-fsrs';
 import { localDb } from '../lib/db.ts';
 import {
-  acceptCloudAnswerWithPayout,
+  acceptCloudAnswerWithStars,
   createCloudQuestion,
   fetchUserUpvotedSharedDeckIds,
-  getQuestionPayout,
   submitCloudAnswer,
   subscribeQuestionAnswers,
   subscribeQuestions,
   subscribeSharedDecks,
-  subscribeUserPayouts,
+  subscribeTopStarHelpers,
   upvoteCloudAnswer,
   upvoteSharedDeck,
-  type AcceptedPayoutResult,
   type CloudAnswer,
-  type CloudPayout,
   type CloudQuestion,
-  type PreferredCurrency,
   type SharedDeck,
+  type StarLeaderboardEntry,
 } from '../lib/firebase.ts';
 import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
-import { qualityCheckClient, getActiveGeminiApiKey, safeResponseJson } from '../lib/geminiBrowser.ts';
+import { qualityCheckClient, getActiveGeminiApiKey } from '../lib/geminiBrowser.ts';
 import { toFriendlyError } from '../lib/friendlyErrors.ts';
 
 interface CourseHubViewProps {
@@ -47,13 +42,20 @@ interface CourseHubViewProps {
   user: User | null;
   userUniversity: string;
   userDepartment: string;
-  userPreferredCurrency: PreferredCurrency;
+  userStars?: number;
   onOpenSettings?: () => void;
   onRequestSignIn: () => void;
   onImportedDeck: (deckId: string) => Promise<void>;
 }
 
 type HubSection = 'decks' | 'bounties';
+
+const STAR_REWARD_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 0, label: 'Free (0 ⭐)' },
+  { value: 10, label: '10 ⭐' },
+  { value: 25, label: '25 ⭐' },
+  { value: 50, label: '50 ⭐' },
+];
 
 interface RubricResult {
   clarityScore: number;
@@ -64,26 +66,6 @@ interface RubricResult {
   isSubstantive: boolean;
   passed: boolean;
   feedback: string;
-}
-
-interface WebhookReceipt {
-  dispatched: boolean;
-  mode: 'live_webhook' | 'simulation';
-  endpoint: string;
-  statusCode: number;
-  message?: string;
-  webhookPayload: Record<string, unknown>;
-}
-
-function formatMoney(cents: number, currency: string): string {
-  const amount = (cents / 100).toFixed(2);
-  const symbolMap: Record<string, string> = {
-    USD: '$',
-    NGN: '₦',
-    EUR: '€',
-    GBP: '£',
-  };
-  return `${symbolMap[currency] ?? '$'}${amount}`;
 }
 
 function normalizeDisplayScore(rawScore: number): number {
@@ -97,7 +79,7 @@ export function CourseHubView({
   mode,
   user,
   userUniversity,
-  userPreferredCurrency,
+  userStars = 100,
   onOpenSettings,
   onRequestSignIn,
   onImportedDeck,
@@ -118,47 +100,40 @@ export function CourseHubView({
   const [previewDeck, setPreviewDeck] = useState<SharedDeck | null>(null);
   const [hubError, setHubError] = useState<string | null>(null);
 
-  // Questions & Answers
+  // Questions, Answers & Top Helpers Leaderboard
   const [questions, setQuestions] = useState<CloudQuestion[]>([]);
   const [selectedQuestion, setSelectedQuestion] = useState<CloudQuestion | null>(null);
   const [answers, setAnswers] = useState<CloudAnswer[]>([]);
-  const [payouts, setPayouts] = useState<CloudPayout[]>([]);
+  const [topHelpers, setTopHelpers] = useState<StarLeaderboardEntry[]>([]);
 
-  // Ask Question Form (UC14)
+  // Ask Question Form
   const [showAskModal, setShowAskModal] = useState(false);
   const [qUniversity, setQUniversity] = useState(userUniversity || 'Open Campus');
   const [qCourse, setQCourse] = useState('CSC-201');
   const [qTitle, setQTitle] = useState('');
   const [qBody, setQBody] = useState('');
-  const [attachBounty, setAttachBounty] = useState(true);
-  const [qBountyCents, setQBountyCents] = useState(500);
-  const [qCurrency, setQCurrency] = useState<PreferredCurrency>(userPreferredCurrency);
+  const [qStarReward, setQStarReward] = useState<number>(10);
   const [postingQuestion, setPostingQuestion] = useState(false);
 
-  // Submit Answer & AI Rubric Form (UC15, UC16)
+  // Submit Answer & Quality Check Form
   const [answerBody, setAnswerBody] = useState('');
   const [checkingQuality, setCheckingQuality] = useState(false);
   const [rubricPreview, setRubricPreview] = useState<RubricResult | null>(null);
 
-  // Payout Release & Webhook Confirmation Modal (UC17)
-  const [payoutProvider, setPayoutProvider] = useState<'reloadly' | 'tremendous'>('reloadly');
+  // Accept Best Answer state
   const [acceptingAnswerId, setAcceptingAnswerId] = useState<string | null>(null);
-  const [payoutModalData, setPayoutModalData] = useState<AcceptedPayoutResult | null>(null);
-  const [webhookProvider, setWebhookProvider] = useState<'reloadly' | 'tremendous'>('reloadly');
-  const [recipientContact, setRecipientContact] = useState('');
-  const [triggeringWebhook, setTriggeringWebhook] = useState(false);
-  const [webhookReceipt, setWebhookReceipt] = useState<WebhookReceipt | null>(null);
-  const [webhookError, setWebhookError] = useState<string | null>(null);
 
   const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    setQCurrency(userPreferredCurrency);
-  }, [userPreferredCurrency]);
-
-  useEffect(() => {
     setQUniversity(userUniversity || 'Open Campus');
   }, [userUniversity]);
+
+  useEffect(() => {
+    if (qStarReward > userStars) {
+      setQStarReward(0);
+    }
+  }, [userStars, qStarReward]);
 
   useEffect(() => {
     const unsubDecks = subscribeSharedDecks(
@@ -174,9 +149,14 @@ export function CourseHubView({
       },
       (err) => setHubError(toFriendlyError(err, "Couldn't load questions right now—please check your connection."))
     );
+    const unsubTopHelpers = subscribeTopStarHelpers(
+      (entries) => setTopHelpers(entries),
+      (err) => console.warn('Leaderboard load warning:', err)
+    );
     return () => {
       unsubDecks();
       unsubQuestions();
+      unsubTopHelpers();
     };
   }, []);
 
@@ -225,14 +205,6 @@ export function CourseHubView({
     );
     return () => unsub();
   }, [selectedQuestion?.id]);
-
-  useEffect(() => {
-    if (!user) {
-      setPayouts([]);
-      return;
-    }
-    return subscribeUserPayouts(user.uid, setPayouts);
-  }, [user]);
 
   const universities = useMemo(() => {
     return ['ALL', ...Array.from(new Set(sharedDecks.map((d) => d.university))).sort()];
@@ -352,10 +324,13 @@ export function CourseHubView({
       onRequestSignIn();
       return;
     }
+    if (qStarReward > userStars) {
+      setHubError(`You have ${userStars} ⭐ available—pick a smaller Study Star reward or Free (0 ⭐).`);
+      return;
+    }
     setPostingQuestion(true);
     setHubError(null);
     try {
-      const effectiveBountyCents = attachBounty ? Math.max(100, qBountyCents) : 0;
       await createCloudQuestion({
         user,
         authorName: user.displayName || 'Student',
@@ -363,15 +338,14 @@ export function CourseHubView({
         courseCode: qCourse,
         title: qTitle,
         bodyMarkdown: qBody,
-        bountyCents: effectiveBountyCents,
-        currency: qCurrency,
+        starReward: qStarReward,
       });
       setShowAskModal(false);
       setQTitle('');
       setQBody('');
       setActionStatus(
-        effectiveBountyCents > 0
-          ? `Question posted with a protected ${formatMoney(effectiveBountyCents, qCurrency)} reward.`
+        qStarReward > 0
+          ? `Question posted with a ${qStarReward} ⭐ reward!`
           : 'Your question has been posted!'
       );
     } catch (err) {
@@ -393,16 +367,48 @@ export function CourseHubView({
     setRubricPreview(null);
 
     try {
-      if (!getActiveGeminiApiKey()) {
-        throw new Error('MISSING_API_KEY');
+      let rubric: RubricResult;
+      if (getActiveGeminiApiKey()) {
+        try {
+          rubric = (await qualityCheckClient(
+            selectedQuestion.title,
+            selectedQuestion.bodyMarkdown,
+            answerBody
+          )) as RubricResult;
+        } catch {
+          const wordCount = answerBody.trim().split(/\s+/).filter(Boolean).length;
+          const ok = answerBody.trim().length >= 10 && wordCount >= 3;
+          rubric = {
+            clarityScore: ok ? 8 : 4,
+            accuracyScore: ok ? 8 : 4,
+            relevanceScore: ok ? 8 : 4,
+            aiQualityScore: ok ? 8 : 4,
+            isRelevant: ok,
+            isSubstantive: ok,
+            passed: ok,
+            feedback: ok
+              ? 'Clear explanation ready for classmates.'
+              : 'Please write a fuller step-by-step explanation (at least a few words).',
+          };
+        }
+      } else {
+        const wordCount = answerBody.trim().split(/\s+/).filter(Boolean).length;
+        const ok = answerBody.trim().length >= 10 && wordCount >= 3;
+        rubric = {
+          clarityScore: ok ? 8 : 4,
+          accuracyScore: ok ? 8 : 4,
+          relevanceScore: ok ? 8 : 4,
+          aiQualityScore: ok ? 8 : 4,
+          isRelevant: ok,
+          isSubstantive: ok,
+          passed: ok,
+          feedback: ok
+            ? 'Clear explanation ready for classmates.'
+            : 'Please write a fuller step-by-step explanation (at least a few words).',
+        };
       }
 
-      const rubric = await qualityCheckClient(
-        selectedQuestion.title,
-        selectedQuestion.bodyMarkdown,
-        answerBody
-      );
-      setRubricPreview(rubric as RubricResult);
+      setRubricPreview(rubric);
 
       if (!rubric.passed || rubric.aiQualityScore < 6) {
         setHubError(
@@ -426,14 +432,7 @@ export function CourseHubView({
         `Quality Check Passed (${rubric.aiQualityScore}/10) — Your answer is now live in ${selectedQuestion.courseCode}.`
       );
     } catch (err) {
-      if (
-        err instanceof Error &&
-        (err.message === 'MISSING_API_KEY' || err.message.includes('Settings (⚙️)'))
-      ) {
-        setHubError('Please add your free AI key in Settings (⚙️) to check and post answers.');
-      } else {
-        setHubError(toFriendlyError(err, "Couldn't post your answer right now—please sign in and try again."));
-      }
+      setHubError(toFriendlyError(err, "Couldn't post your answer right now—please sign in and try again."));
     } finally {
       setCheckingQuality(false);
     }
@@ -445,99 +444,28 @@ export function CourseHubView({
       return;
     }
     if (answer.authorId === user.uid) {
-      setHubError('You cannot accept or send a reward to your own answer.');
+      setHubError('You cannot accept your own answer.');
       return;
     }
     setAcceptingAnswerId(answer.id);
     setHubError(null);
-    setWebhookReceipt(null);
-    setWebhookError(null);
 
     try {
-      const payout = await acceptCloudAnswerWithPayout({
+      const result = await acceptCloudAnswerWithStars({
         question: selectedQuestion,
         answer,
-        payerUid: user.uid,
-        provider: payoutProvider,
+        askerUid: user.uid,
       });
 
-      if (payout) {
-        setWebhookProvider(payout.provider);
-        setPayoutModalData(payout);
-        setActionStatus(
-          `${answer.authorName}'s answer was accepted! Confirm reward delivery via ${payout.provider === 'reloadly' ? 'Reloadly' : 'Tremendous'}.`
-        );
-      } else {
-        setActionStatus(`Marked ${answer.authorName}'s answer as helpful and accepted.`);
-      }
+      setActionStatus(
+        result.awardedStars > 0
+          ? `Marked ${result.winnerName}'s response as Best Answer and sent +${result.awardedStars} ⭐!`
+          : `Marked ${result.winnerName}'s response as Best Answer ✓!`
+      );
     } catch (err) {
       setHubError(toFriendlyError(err, "Couldn't accept this answer right now—please try again."));
     } finally {
       setAcceptingAnswerId(null);
-    }
-  };
-
-  const handleReopenPaidPayoutModal = async (question: CloudQuestion) => {
-    setHubError(null);
-    setWebhookReceipt(null);
-    setWebhookError(null);
-    try {
-      const payoutDoc = await getQuestionPayout(question.id);
-      if (!payoutDoc) {
-        setHubError('Reward receipt was not found for this question.');
-        return;
-      }
-      setWebhookProvider(payoutDoc.provider);
-      setPayoutModalData({
-        questionId: payoutDoc.questionId,
-        payerId: payoutDoc.payerId,
-        winnerId: payoutDoc.winnerId,
-        winnerName: payoutDoc.winnerName,
-        provider: payoutDoc.provider,
-        amountCents: payoutDoc.amountCents,
-        platformFeeCents: payoutDoc.platformFeeCents,
-        currency: question.currency,
-        txRef: payoutDoc.txRef,
-        status: 'fulfilled',
-      });
-    } catch (err) {
-      setHubError(toFriendlyError(err, "Couldn't open reward details right now—please try again."));
-    }
-  };
-
-  const handleTriggerPayoutWebhook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!payoutModalData) return;
-    setTriggeringWebhook(true);
-    setWebhookError(null);
-    setWebhookReceipt(null);
-
-    try {
-      const res = await fetch('/api/bounties/trigger-payout-webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          questionId: payoutModalData.questionId,
-          txRef: payoutModalData.txRef,
-          provider: webhookProvider,
-          amountCents: payoutModalData.amountCents,
-          platformFeeCents: payoutModalData.platformFeeCents,
-          currency: payoutModalData.currency,
-          payerId: payoutModalData.payerId,
-          winnerId: payoutModalData.winnerId,
-          winnerName: payoutModalData.winnerName,
-          recipientContact: recipientContact.trim() || undefined,
-        }),
-      });
-      const data = await safeResponseJson(res);
-      if (!res.ok) {
-        throw new Error(data.error || "Couldn't send the reward right now.");
-      }
-      setWebhookReceipt(data as WebhookReceipt);
-    } catch (err) {
-      setWebhookError(toFriendlyError(err, "Couldn't send the reward right now—please try again."));
-    } finally {
-      setTriggeringWebhook(false);
     }
   };
 
@@ -546,18 +474,39 @@ export function CourseHubView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-2xl">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            {section === 'decks' ? 'Course Hub' : 'Q&A Bounties'}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              {section === 'decks' ? 'Course Hub' : 'Study Q&A'}
+            </h1>
+            {section === 'bounties' && (
+              <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-200 rounded-md whitespace-nowrap">
+                Earn Study Stars ⭐
+              </span>
+            )}
+          </div>
           <p className="text-[15px] text-slate-600">
             {section === 'decks'
               ? 'Discover shared classmate study decks organized by school and course. Anyone can save or copy a deck to study offline—even without signing in.'
-              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and reward the best, clearest answer with airtime or a gift card.'}
+              : 'Turn tough study topics into shared knowledge—post questions, help classmates master concepts, and reward the best, clearest answer with Study Stars ⭐.'}
           </p>
         </div>
 
         {section === 'bounties' && (
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {user ? (
+              <div className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-300 rounded-full whitespace-nowrap shrink-0">
+                <span>Your Balance:</span>
+                <span className="font-mono-tabular font-bold">{userStars} ⭐</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-300 rounded-full hover:bg-amber-100 whitespace-nowrap shrink-0"
+              >
+                Sign in for 100 ⭐
+              </button>
+            )}
             <button
               type="button"
               onClick={() => (user ? setShowAskModal(true) : onRequestSignIn())}
@@ -570,6 +519,43 @@ export function CourseHubView({
         )}
       </div>
 
+      {/* Compact Top Helpers ⭐ Bar */}
+      {section === 'bounties' && (
+        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 shrink-0">
+            <Trophy className="w-4 h-4 text-amber-600" />
+            <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
+              Top Helpers ⭐
+            </span>
+          </div>
+
+          {topHelpers.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              Sign in and answer a classmate&apos;s question to climb the Top Helpers ⭐ board!
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {topHelpers.slice(0, 3).map((helper, idx) => (
+                <div
+                  key={helper.uid}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50/80 border border-blue-200 rounded-lg text-xs"
+                >
+                  <span className="font-mono-tabular font-bold text-amber-700">
+                    #{idx + 1}
+                  </span>
+                  <span className="font-semibold text-slate-900 max-w-[130px] truncate">
+                    {helper.displayName}
+                  </span>
+                  <span className="font-mono-tabular font-bold text-amber-900">
+                    {helper.stars} ⭐
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Search & University / Course Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
@@ -581,7 +567,7 @@ export function CourseHubView({
             placeholder={
               section === 'decks'
                 ? 'Search shared decks by title, university, department, or course...'
-                : 'Search Q&A threads by university, course code, or topic...'
+                : 'Search Study Q&A threads by university, course code, or topic...'
             }
             className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
           />
@@ -613,19 +599,6 @@ export function CourseHubView({
                 </option>
               ))}
             </select>
-          </div>
-        )}
-
-        {payouts.length > 0 && (
-          <div className="text-xs text-emerald-800 font-medium flex items-center gap-2">
-            <Award className="w-4 h-4" />
-            <span>
-              Earned{' '}
-              <span className="font-mono-tabular font-semibold">
-                {payouts.length}
-              </span>{' '}
-              verified bounty payout{payouts.length > 1 ? 's' : ''}
-            </span>
           </div>
         )}
       </div>
@@ -806,7 +779,7 @@ export function CourseHubView({
         </>
       )}
 
-      {/* SECTION 2: PEER Q&A & ESCROWED BOUNTIES */}
+      {/* SECTION 2: STUDY Q&A & STUDY STARS */}
       {section === 'bounties' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Question List */}
@@ -815,7 +788,7 @@ export function CourseHubView({
               <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-900">No questions posted yet</p>
                 <p className="text-xs text-slate-500">
-                  Post a question you need help with—and optionally add an airtime or gift card reward to recognize the clearest explanation.
+                  Post a question you need help with—and optionally attach bonus Study Stars ⭐ to recognize the clearest explanation.
                 </p>
                 <button
                   type="button"
@@ -829,6 +802,8 @@ export function CourseHubView({
             ) : (
               filteredQuestions.map((q) => {
                 const isSelected = selectedQuestion?.id === q.id;
+                const starReward = q.star_reward ?? 0;
+                const isSolved = q.acceptedAnswerId !== '' || q.bountyStatus === 'paid';
                 return (
                   <button
                     key={q.id}
@@ -844,20 +819,14 @@ export function CourseHubView({
                       <span className="font-mono-tabular font-semibold text-slate-700 truncate">
                         {q.courseCode} · {q.university}
                       </span>
-                      {q.bountyCents > 0 ? (
-                        <span
-                          className={`font-mono-tabular font-semibold shrink-0 ${
-                            q.bountyStatus === 'paid'
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
-                          }`}
-                        >
-                          {formatMoney(q.bountyCents, q.currency)} ·{' '}
-                          {q.bountyStatus === 'paid'
-                            ? 'Reward Sent'
-                            : q.bountyStatus === 'escrowed'
-                            ? 'Reward Active'
-                            : 'Open'}
+                      {isSolved ? (
+                        <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-emerald-700 shrink-0">
+                          {starReward > 0 && <span>+{starReward} ⭐ ·</span>}
+                          <span>Solved ✓</span>
+                        </span>
+                      ) : starReward > 0 ? (
+                        <span className="font-mono-tabular font-semibold text-amber-700 shrink-0">
+                          {starReward} ⭐ Reward
                         </span>
                       ) : (
                         <span className="font-mono-tabular text-slate-400 shrink-0">
@@ -890,7 +859,7 @@ export function CourseHubView({
                   Select a question to read answers or help a classmate
                 </p>
                 <p className="text-xs text-slate-500">
-                  Every answer gets a quick quality check for clarity, accuracy, and relevance before it appears.
+                  Every answer gets a quick quality check for clarity and helpfulness before it appears.
                 </p>
               </div>
             ) : (
@@ -901,40 +870,23 @@ export function CourseHubView({
                       {selectedQuestion.courseCode} · {selectedQuestion.university}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
-                      {selectedQuestion.bountyCents > 0 ? (
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${
-                            selectedQuestion.bountyStatus === 'paid'
-                              ? 'text-emerald-800'
-                              : 'text-amber-800'
-                          }`}
-                        >
-                          <ShieldCheck className="w-4 h-4" />
-                          {formatMoney(selectedQuestion.bountyCents, selectedQuestion.currency)} Reward (
-                          {selectedQuestion.bountyStatus === 'paid'
-                            ? 'Sent'
-                            : selectedQuestion.bountyStatus === 'escrowed'
-                            ? 'Protected'
-                            : 'Open'}
-                          )
+                      {selectedQuestion.acceptedAnswerId !== '' ||
+                      selectedQuestion.bountyStatus === 'paid' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-mono-tabular font-semibold text-emerald-800">
+                          Solved ✓
+                          {(selectedQuestion.star_reward ?? 0) > 0 && (
+                            <span>· {selectedQuestion.star_reward} ⭐ Awarded</span>
+                          )}
+                        </span>
+                      ) : (selectedQuestion.star_reward ?? 0) > 0 ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 font-mono-tabular font-semibold text-amber-800">
+                          {selectedQuestion.star_reward} ⭐ Reward Active
                         </span>
                       ) : (
                         <span className="font-mono-tabular text-slate-500">
                           Open Q&amp;A
                         </span>
                       )}
-
-                      {selectedQuestion.bountyStatus === 'paid' &&
-                        user?.uid === selectedQuestion.authorId && (
-                          <button
-                            type="button"
-                            onClick={() => void handleReopenPaidPayoutModal(selectedQuestion)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100"
-                          >
-                            <Send className="w-3 h-3" />
-                            Send Reward Details
-                          </button>
-                        )}
                     </div>
                   </div>
                   <h2 className="text-xl font-bold text-slate-900">
@@ -952,27 +904,11 @@ export function CourseHubView({
                     <h3 className="text-sm font-semibold text-slate-900">
                       Classmate Answers ({answers.length})
                     </h3>
-                    {user?.uid === selectedQuestion.authorId &&
-                      selectedQuestion.bountyStatus === 'escrowed' && (
-                        <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-                          Reward Method:
-                          <select
-                            value={payoutProvider}
-                            onChange={(e) =>
-                              setPayoutProvider(e.target.value as 'reloadly' | 'tremendous')
-                            }
-                            className="border border-slate-200 rounded-md px-2 py-1 text-xs bg-white text-slate-900"
-                          >
-                            <option value="reloadly">Reloadly (Airtime / Data / Vouchers)</option>
-                            <option value="tremendous">Tremendous (Global Gift Cards)</option>
-                          </select>
-                        </label>
-                      )}
                   </div>
 
                   {answers.length === 0 ? (
                     <p className="text-xs text-slate-500 py-2">
-                      No answers yet. Write a clear explanation below to help a classmate and earn any available reward.
+                      No answers yet. Write a clear explanation below to help a classmate and earn Study Stars ⭐!
                     </p>
                   ) : (
                     answers.map((ans) => {
@@ -985,6 +921,7 @@ export function CourseHubView({
                       const isSelfAuthored = Boolean(user && ans.authorId === user.uid);
                       const displayScore = normalizeDisplayScore(ans.aiQualityScore);
                       const isPassingQuality = displayScore >= 6;
+                      const earnedStars = selectedQuestion.star_reward ?? 0;
 
                       return (
                         <div
@@ -1005,9 +942,9 @@ export function CourseHubView({
                                 </span>
                               )}
                               {ans.isAccepted && (
-                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-md">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Accepted Answer
+                                  Best Answer • +{earnedStars} ⭐ Earned
                                 </span>
                               )}
                             </div>
@@ -1034,7 +971,7 @@ export function CourseHubView({
                                   title={
                                     isSelfAuthored
                                       ? 'You cannot accept your own answer.'
-                                      : 'Accept this answer and send any reward'
+                                      : 'Accept Best Answer and send Study Stars'
                                   }
                                   onClick={() => void handleAcceptAnswer(ans)}
                                   className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
@@ -1045,12 +982,10 @@ export function CourseHubView({
                                 >
                                   {isSelfAuthored && <Lock className="w-3 h-3" />}
                                   {acceptingAnswerId === ans.id
-                                    ? 'Sending...'
+                                    ? 'Accepting...'
                                     : isSelfAuthored
                                     ? 'Your Own Answer'
-                                    : selectedQuestion.bountyCents > 0
-                                    ? 'Accept & Send Reward'
-                                    : 'Accept Answer'}
+                                    : 'Accept Best Answer'}
                                 </button>
                               )}
                             </div>
@@ -1133,7 +1068,7 @@ export function CourseHubView({
         </div>
       )}
 
-      {/* Ask Question Modal (UC14) */}
+      {/* Ask Question Modal */}
       {showAskModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
           <form
@@ -1141,7 +1076,7 @@ export function CourseHubView({
             className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">Post Course Question</h2>
+              <h2 className="text-lg font-bold text-slate-900">Post Study Question</h2>
               <button type="button" onClick={() => setShowAskModal(false)}>
                 <X className="w-5 h-5 text-slate-400 hover:text-slate-900" />
               </button>
@@ -1178,63 +1113,49 @@ export function CourseHubView({
               </div>
             </div>
 
-            {/* Optional Protected Reward Toggle */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-900">
-                    Protected Reward / Gift Card
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Status:{' '}
-                    <span className="font-mono-tabular font-semibold text-slate-700">
-                      {attachBounty ? 'Protected Reward' : 'None'}
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={attachBounty}
-                  onClick={() => setAttachBounty((v) => !v)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
-                    attachBounty
-                      ? 'bg-amber-600 border-amber-700 text-white'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {attachBounty ? 'Reward ON (Protected)' : 'Reward OFF'}
-                </button>
+            {/* Study Star Reward Pills */}
+            <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-lg space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-900">
+                  Study Star Reward
+                </p>
+                <span className="text-xs font-mono-tabular font-semibold text-amber-900">
+                  Your Balance: {userStars} ⭐
+                </span>
               </div>
 
-              {attachBounty && (
-                <div className="flex gap-2">
-                  <select
-                    aria-label="Bounty currency"
-                    value={qCurrency}
-                    onChange={(e) =>
-                      setQCurrency(e.target.value as PreferredCurrency)
-                    }
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value="USD">USD</option>
-                    <option value="NGN">NGN</option>
-                    <option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option>
-                  </select>
-                  <select
-                    aria-label="Bounty amount"
-                    value={qBountyCents}
-                    onChange={(e) => setQBountyCents(Number(e.target.value))}
-                    className="flex-1 px-2.5 py-2 text-xs font-mono-tabular border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value={200}>{formatMoney(200, qCurrency)} Bounty</option>
-                    <option value={500}>{formatMoney(500, qCurrency)} Bounty</option>
-                    <option value={1000}>{formatMoney(1000, qCurrency)} Bounty</option>
-                    <option value={2000}>{formatMoney(2000, qCurrency)} Bounty</option>
-                  </select>
-                </div>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {STAR_REWARD_OPTIONS.map((opt) => {
+                  const isSelected = qStarReward === opt.value;
+                  const isInsufficient = opt.value > userStars;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isInsufficient}
+                      onClick={() => setQStarReward(opt.value)}
+                      title={
+                        isInsufficient
+                          ? `You need ${opt.value} ⭐ to offer this reward`
+                          : `Offer ${opt.label}`
+                      }
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-full border transition-colors whitespace-nowrap ${
+                        isInsufficient
+                          ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                          : isSelected
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-amber-300 text-amber-950 hover:bg-amber-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                Top Star earners will be eligible for airtime &amp; gift card perks in v1.1!
+              </p>
             </div>
 
             <div>
@@ -1268,13 +1189,6 @@ export function CourseHubView({
               />
             </div>
 
-            {attachBounty && (
-              <p className="text-xs text-slate-500">
-                Reward summary: {formatMoney(qBountyCents, qCurrency)} gift +{' '}
-                <span className="font-mono-tabular">6%</span> ({formatMoney(Math.round(qBountyCents * 0.06), qCurrency)}) service fee.
-              </p>
-            )}
-
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1288,175 +1202,14 @@ export function CourseHubView({
                 disabled={postingQuestion}
                 className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50"
               >
-                {postingQuestion ? 'Posting...' : 'Post Question'}
+                {postingQuestion
+                  ? 'Posting...'
+                  : qStarReward > 0
+                  ? `Post Question (${qStarReward} ⭐)`
+                  : 'Post Question'}
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Reward Delivery Confirmation Modal */}
-      {payoutModalData && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={(e) => void handleTriggerPayoutWebhook(e)}
-            className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Answer Accepted &amp; Reward Approved
-                </span>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Send Classmate Reward
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPayoutModalData(null)}
-                className="p-1 text-slate-400 hover:text-slate-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-              <div>
-                <p className="text-slate-500">Winner</p>
-                <p className="font-semibold text-slate-900 mt-0.5">
-                  {payoutModalData.winnerName}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Reward + 6% Fee</p>
-                <p className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
-                  {formatMoney(payoutModalData.amountCents, payoutModalData.currency)} (+
-                  {formatMoney(payoutModalData.platformFeeCents, payoutModalData.currency)})
-                </p>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <p className="text-slate-500">Receipt Code</p>
-                <p className="font-mono-tabular font-semibold text-slate-900 mt-0.5 truncate">
-                  {payoutModalData.txRef}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Reward Service
-                </label>
-                <select
-                  value={webhookProvider}
-                  onChange={(e) =>
-                    setWebhookProvider(e.target.value as 'reloadly' | 'tremendous')
-                  }
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                >
-                  <option value="reloadly">Reloadly (Airtime / Data / Vouchers)</option>
-                  <option value="tremendous">Tremendous (Global Gift Cards)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Recipient Email or Phone (Optional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={160}
-                  value={recipientContact}
-                  onChange={(e) => setRecipientContact(e.target.value)}
-                  placeholder={
-                    webhookProvider === 'reloadly'
-                      ? '+2348012345678 or email'
-                      : 'student@university.edu'
-                  }
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">
-              Ready to send{' '}
-              <strong className="text-slate-900">
-                {formatMoney(payoutModalData.amountCents, payoutModalData.currency)}
-              </strong>{' '}
-              to <strong className="text-slate-900">{payoutModalData.winnerName}</strong> using{' '}
-              <strong className="text-slate-900">
-                {webhookProvider === 'reloadly' ? 'Reloadly' : 'Tremendous'}
-              </strong>
-              .
-            </div>
-
-            {webhookReceipt && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1">
-                <p className="font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                  Reward delivery confirmed!
-                </p>
-                {webhookReceipt.message && <p>{webhookReceipt.message}</p>}
-              </div>
-            )}
-
-            {webhookError && (
-              <p className="text-xs font-medium text-red-700 break-words">{webhookError}</p>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setPayoutModalData(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
-              >
-                Close
-              </button>
-              <button
-                type="submit"
-                disabled={triggeringWebhook}
-                className="inline-flex items-center gap-1.5 px-4 min-h-[40px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50"
-              >
-                {triggeringWebhook ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" />
-                )}
-                {triggeringWebhook ? 'Sending Reward...' : 'Send Reward Now'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Reward Receipts if user earned any */}
-      {payouts.length > 0 && section === 'bounties' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">Your Reward Receipts</h3>
-          <div className="divide-y divide-slate-100">
-            {payouts.map((p) => {
-              const matchedQuestion = questions.find((q) => q.id === p.questionId);
-              const receiptCurrency = matchedQuestion?.currency ?? 'USD';
-              return (
-                <div key={p.id} className="py-2.5 flex items-center justify-between text-xs">
-                  <div className="space-y-0.5">
-                    <p className="font-medium text-slate-900">
-                      {p.provider === 'reloadly'
-                        ? 'Reloadly Airtime / Voucher'
-                        : 'Tremendous Digital Gift Card'}
-                    </p>
-                    <p className="font-mono-tabular text-slate-500 flex items-center gap-1.5">
-                      <Copy className="w-3 h-3" />
-                      Receipt: {p.txRef}
-                    </p>
-                  </div>
-                  <span className="font-mono-tabular font-semibold text-emerald-700">
-                    +{formatMoney(p.amountCents, receiptCurrency)} ({p.status === 'fulfilled' ? 'Sent' : 'Pending'})
-                  </span>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
     </div>

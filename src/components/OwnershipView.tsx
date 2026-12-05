@@ -283,10 +283,10 @@ export function OwnershipView({
                 </td>
               </tr>
               <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Classmate Q&amp;A Reward Fee</td>
-                <td className="py-3.5 px-6 font-mono-tabular">6% service fee</td>
+                <td className="py-3.5 px-6 font-semibold text-slate-900">Study Q&amp;A &amp; Stars</td>
+                <td className="py-3.5 px-6 font-mono-tabular">100 ⭐ Starter</td>
                 <td className="py-3.5 px-6">
-                  Covers safe reward handling and instant digital gift card &amp; airtime payouts for helpful classmates.
+                  Reward clear classmate explanations with Study Stars ⭐—top Star earners qualify for airtime &amp; gift card perks in v1.1!
                 </td>
               </tr>
             </tbody>
