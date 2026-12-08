@@ -1,7 +1,7 @@
 {
   "name": "StudyPal — AI Study Companion & Course Hub",
   "short_name": "StudyPal",
-  "description": "Local-first AI study workspace with FSRS spaced repetition, Cram Mode, and peer Course Hubs.",
+  "description": "Free AI study workspace with FSRS spaced repetition, Cram Mode, and peer Course Hubs.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#dbeafe",
