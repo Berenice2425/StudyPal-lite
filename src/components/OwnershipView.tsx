@@ -283,10 +283,10 @@ export function OwnershipView({
                 </td>
               </tr>
               <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Study Q&amp;A &amp; Stars</td>
+                <td className="py-3.5 px-6 font-semibold text-slate-900">Q&amp;A / Bounties</td>
                 <td className="py-3.5 px-6 font-mono-tabular">100 ⭐ Starter</td>
                 <td className="py-3.5 px-6">
-                  Reward clear classmate explanations with Study Stars—top Star earners qualify for airtime &amp; gift card perks in v1.1!
+                  Reward clear classmate explanations with Study Stars and celebrate top student helpers on the campus board.
                 </td>
               </tr>
             </tbody>

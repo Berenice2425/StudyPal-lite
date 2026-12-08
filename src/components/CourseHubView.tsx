@@ -1432,7 +1432,7 @@ export function CourseHubView({
               </div>
 
               <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                Top Star earners will be eligible for airtime &amp; gift card perks in v1.1!
+                Offer Study Stars from your balance to recognize classmates who post the clearest, most helpful answers.
               </p>
             </div>
 
