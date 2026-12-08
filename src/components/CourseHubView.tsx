@@ -564,7 +564,7 @@ export function CourseHubView({
   const handleShareStudyPal = async () => {
     const shareUrl = 'https://studypal-lite.pages.dev/';
     const shareText =
-      '🎓 StudyPal - Free Privacy-First AI Study Companion\nCheck out StudyPal! Upload your lecture notes, label your University, Course Code, Level & Semester, and share study kits across campuses.';
+      '🎓 StudyPal - Free Privacy-First AI Study Companion\nTry StudyPal—a free, offline study companion built to help students turn lecture PDFs, Word docs, voice recordings, and snapped handwritten notes into structured study guides, active-recall flashcards, and practice quizzes in seconds (without burning mobile data).';
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -584,7 +584,7 @@ export function CourseHubView({
       }
     }
 
-    const fullInvite = `${shareText} ${shareUrl}`;
+    const fullInvite = `${shareText}\n${shareUrl}`;
     let copied = false;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
