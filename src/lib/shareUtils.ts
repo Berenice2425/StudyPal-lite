@@ -12,10 +12,10 @@ export async function shareStudyPal(customUrl?: string): Promise<ShareStudyPalRe
     'https://studypal-lite.pages.dev/';
   const shareTitle = 'StudyPal — Smart AI Study Companion & Flashcards';
   const shareBody =
-    'Turn your notes into smart flashcards, quizzes, and study guides in seconds. Try StudyPal for free:';
-  const shareText = `${shareTitle}\n${shareBody}`;
+    'Turn your notes into smart flashcards, quizzes, and study guides in seconds. Try StudyPal for free!';
+  const shareText = `${shareTitle} ${shareUrl}\n${shareBody}`;
 
-  // 1. Try sharing with the StudyPal badge image attached (include URL in text so WhatsApp preserves the link)
+  // 1. Try sharing with the StudyPal badge image attached (title + URL at top so WhatsApp preserves the link)
   try {
     const response = await fetch('/logo.png');
     if (response.ok) {
@@ -29,7 +29,7 @@ export async function shareStudyPal(customUrl?: string): Promise<ShareStudyPalRe
       ) {
         await navigator.share({
           title: shareTitle,
-          text: `${shareText}\n${shareUrl}`,
+          text: shareText,
           files: [file],
         });
         return { method: 'files', url: shareUrl };
@@ -58,7 +58,7 @@ export async function shareStudyPal(customUrl?: string): Promise<ShareStudyPalRe
   }
 
   // 3. Fallback: Copy clean message + link to clipboard
-  const clipboardText = `${shareText} ${shareUrl}`;
+  const clipboardText = shareText;
   let copied = false;
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
