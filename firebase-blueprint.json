@@ -208,7 +208,7 @@
           "format": "date-time"
         }
       },
-      "required": ["ownerId", "ownerName", "university", "department", "course_code", "semester", "title", "markdownNotes", "cards", "quiz", "upvotes", "cardsCount", "createdAt", "updatedAt"]
+      "required": ["ownerId", "ownerName", "university", "department", "course_code", "semester", "title", "markdownNotes", "cards", "quiz", "permissionGranted", "upvotes", "cardsCount", "createdAt", "updatedAt"]
     },
     "DeckUpvote": {
       "title": "DeckUpvote",
@@ -446,15 +446,15 @@
     },
     "/decks/{deckId}": {
       "schema": { "$ref": "#/entities/Deck" },
-      "description": "Flashcard decks and Markdown notes (publicly discoverable or private to owner)."
+      "description": "Owner-only private cloud backup of flashcard decks and Markdown notes (never readable by other users)."
     },
     "/decks/{deckId}/upvotes/{uid}": {
       "schema": { "$ref": "#/entities/DeckUpvote" },
-      "description": "One upvote marker per authenticated student per deck."
+      "description": "Locked unused upvote marker (private decks cannot be upvoted or listed publicly)."
     },
     "/shared_decks/{deckId}": {
       "schema": { "$ref": "#/entities/SharedDeck" },
-      "description": "Public Course Hub decks indexed by university and course_code for Guest and authenticated discovery."
+      "description": "Public Course Hub decks explicitly published with permissionGranted == true, indexed by university and course_code."
     },
     "/shared_decks/{deckId}/upvotes/{uid}": {
       "schema": { "$ref": "#/entities/DeckUpvote" },

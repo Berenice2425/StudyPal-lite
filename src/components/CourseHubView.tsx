@@ -27,6 +27,7 @@ import {
   subscribeQuestions,
   subscribeSharedDecks,
   subscribeTopStarHelpers,
+  unpublishDeckFromCourseHub,
   upvoteCloudAnswer,
   upvoteSharedDeck,
   type CloudAnswer,
@@ -365,6 +366,35 @@ export function CourseHubView({
     }
   };
 
+  const handleUnpublishDeck = async (deck: SharedDeck) => {
+    if (!user || deck.ownerId !== user.uid) return;
+    setHubError(null);
+    try {
+      await unpublishDeckFromCourseHub(deck.id, user.uid);
+      const localMatches = await localDb.decks
+        .filter((d) => d.publishedHubDeckId === deck.id || d.syncedDeckId === deck.id)
+        .toArray();
+      await Promise.all(
+        localMatches.map((m) =>
+          localDb.decks.update(m.id, {
+            publishedHubDeckId: undefined,
+            updatedAt: new Date().toISOString(),
+          })
+        )
+      );
+      if (previewDeck?.id === deck.id) {
+        setPreviewDeck(null);
+      }
+      setActionStatus(
+        `"${deck.title}" was removed from the Course Hub and is now private to you.`
+      );
+    } catch (err) {
+      setHubError(
+        toFriendlyError(err, "Couldn't unpublish this study deck right now—please try again.")
+      );
+    }
+  };
+
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
@@ -685,11 +715,12 @@ export function CourseHubView({
                 How the Course Hub Works:
               </h2>
               <p className="text-xs text-slate-700 leading-relaxed">
-                Upload your lecture notes, label them clearly with your{' '}
+                Your uploaded lecture notes stay strictly private on your device by default and are never shown to anyone unless you explicitly choose{' '}
+                <strong className="font-semibold text-slate-900">Publish to Course Hub</strong>, label them with your{' '}
                 <strong className="font-semibold text-slate-900">
                   University, Course Code, Year/Level, and Semester
                 </strong>
-                , and tick the permission box so they appear in your school&apos;s course list.
+                , and tick the permission box.
               </p>
             </div>
             <p className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 leading-relaxed">
@@ -898,6 +929,17 @@ export function CourseHubView({
                       </button>
 
                       <div className="flex items-center gap-1.5">
+                        {user && deck.ownerId === user.uid && (
+                          <button
+                            type="button"
+                            onClick={() => void handleUnpublishDeck(deck)}
+                            title="Remove your lecture note from public Course Hub"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 whitespace-nowrap cursor-pointer"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Unpublish
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setPreviewDeck(deck)}
@@ -969,7 +1011,17 @@ export function CourseHubView({
                     <MarkdownRenderer content={previewDeck.markdownNotes.slice(0, 1200)} />
                   </div>
                 </div>
-                <div className="p-4 border-t border-slate-200 flex items-center justify-end gap-2 bg-slate-50">
+                <div className="p-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2 bg-slate-50">
+                  {user && previewDeck.ownerId === user.uid && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUnpublishDeck(previewDeck)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 mr-auto cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Remove from Course Hub
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleImportOrFork(previewDeck, true)}

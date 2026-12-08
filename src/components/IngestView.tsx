@@ -1330,8 +1330,8 @@ export function IngestView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
             <span className="text-xs text-slate-500">
               {offlineMode
-                ? `Offline Mode (${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'}) · Saved on your device`
-                : `${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'} · 15–25 Cards & 10-Q Quiz`}
+                ? `Offline Mode (${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'}) · Saved privately on your device`
+                : `${studyMode === 'math_science' ? 'Math & Science Formulas' : 'Balanced Study Kit'} · Saved privately (never shared without your permission)`}
             </span>
             <button
               type="submit"

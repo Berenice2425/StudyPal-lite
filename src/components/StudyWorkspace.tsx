@@ -14,6 +14,7 @@ import {
   Flame,
   Globe,
   Info,
+  Lock,
   Plus,
   RotateCcw,
   Upload,
@@ -42,7 +43,11 @@ import {
   exportSingleDeckAsJson,
   importStudyPalJsonFile,
 } from '../lib/exportUtils.ts';
-import { publishDeckToCourseHub, syncDeckToCloud } from '../lib/firebase.ts';
+import {
+  publishDeckToCourseHub,
+  syncDeckToCloud,
+  unpublishDeckFromCourseHub,
+} from '../lib/firebase.ts';
 import {
   NIGERIAN_UNIVERSITIES,
   PUBLISH_LEVEL_OPTIONS,
@@ -507,7 +512,7 @@ export function StudyWorkspace({
         title: cleanTitle,
         level: pubLevel,
         semester: pubSemester,
-        syncedDeckId: sharedId,
+        publishedHubDeckId: sharedId,
         updatedAt,
       });
       await onRefresh();
@@ -518,6 +523,33 @@ export function StudyWorkspace({
     } catch (err) {
       setPublishModalError(
         toFriendlyError(err, "Couldn't publish right now—please sign in and try again.")
+      );
+    } finally {
+      setSyncingAction(null);
+    }
+  };
+
+  const handleUnpublishFromHub = async () => {
+    if (!user) {
+      onRequestSignIn();
+      return;
+    }
+    const targetId = deck.publishedHubDeckId || deck.syncedDeckId;
+    if (!targetId) return;
+    setSyncingAction('hub');
+    setSyncMessage(null);
+    setSyncError(null);
+    try {
+      await unpublishDeckFromCourseHub(targetId, user.uid);
+      await localDb.decks.update(deck.id, {
+        publishedHubDeckId: undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      await onRefresh();
+      setSyncMessage('Removed from Course Hub. Your lecture note is now strictly private.');
+    } catch (err) {
+      setSyncError(
+        toFriendlyError(err, "Couldn't remove from Course Hub right now—please try again.")
       );
     } finally {
       setSyncingAction(null);
@@ -1373,11 +1405,32 @@ export function StudyWorkspace({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Account Sync &amp; Course Hub</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">Account Sync &amp; Course Hub</h2>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-full ${
+                  deck.publishedHubDeckId
+                    ? 'bg-sky-50 text-sky-900 border border-sky-200'
+                    : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                }`}
+              >
+                {deck.publishedHubDeckId ? (
+                  <>
+                    <Globe className="w-3 h-3" />
+                    Public on Course Hub
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3 h-3" />
+                    Private to You
+                  </>
+                )}
+              </span>
+            </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Back up privately to your Google account or share with classmates on the Course Hub under{' '}
-              <span className="font-mono-tabular font-medium text-slate-800">{deck.courseCode}</span>{' '}
-              ({userUniversity} · {userDepartment}).
+              {deck.publishedHubDeckId
+                ? `You granted permission to share this study deck publicly on the Course Hub (${deck.courseCode}). You can unpublish it anytime to make it private again.`
+                : `Your lecture notes stay strictly private to you and are never shown to other students unless you publish them with permission (${deck.courseCode}).`}
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               <button
@@ -1387,16 +1440,31 @@ export function StudyWorkspace({
                 className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <Globe className="w-3.5 h-3.5" />
-                {syncingAction === 'hub' ? 'Publishing...' : 'Publish to Course Hub'}
+                {syncingAction === 'hub'
+                  ? 'Updating...'
+                  : deck.publishedHubDeckId
+                  ? 'Update Course Hub Listing'
+                  : 'Publish to Course Hub'}
               </button>
+              {deck.publishedHubDeckId && (
+                <button
+                  type="button"
+                  disabled={syncingAction !== null}
+                  onClick={() => void handleUnpublishFromHub()}
+                  className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Make Private (Unpublish)
+                </button>
+              )}
               <button
                 type="button"
                 disabled={syncingAction !== null}
                 onClick={() => void handleSyncToCloud()}
-                className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <Cloud className="w-3.5 h-3.5" />
-                {syncingAction === 'cloud' ? 'Saving...' : 'Save to My Account'}
+                {syncingAction === 'cloud' ? 'Saving...' : 'Save Privately to Account'}
               </button>
             </div>
             {syncMessage && (
@@ -1408,7 +1476,7 @@ export function StudyWorkspace({
             {deck.syncedDeckId && (
               <p className="text-xs text-slate-500 flex items-center gap-1.5">
                 <Eye className="w-3.5 h-3.5" />
-                Backed up to your account
+                Private cloud backup active (only visible when signed into your account)
               </p>
             )}
           </div>

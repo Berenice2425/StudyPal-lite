@@ -15,6 +15,7 @@ export interface LocalDeck {
   generatedOfflineFallback?: boolean;
   aiFallbackReason?: string;
   syncedDeckId?: string;
+  publishedHubDeckId?: string;
   forkedFromId?: string;
   createdAt: string;
   updatedAt: string;

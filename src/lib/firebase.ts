@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -681,6 +682,27 @@ export async function publishDeckToCourseHub(
   }
 }
 
+export async function unpublishDeckFromCourseHub(
+  deckId: string,
+  uid: string
+): Promise<void> {
+  const path = `shared_decks/${deckId}`;
+  const ref = doc(db, 'shared_decks', deckId);
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) return;
+    if (existing.data()?.ownerId !== uid) {
+      throw new Error('Only the author of this study deck can remove it from the Course Hub.');
+    }
+    await deleteDoc(ref);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Only the author')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export function subscribeSharedDecks(
   onData: (decks: SharedDeck[]) => void,
   onErr?: (err: Error) => void
@@ -688,7 +710,7 @@ export function subscribeSharedDecks(
   const path = 'shared_decks';
   const q = query(
     collection(db, 'shared_decks'),
-    where('upvotes', '>=', 0),
+    where('permissionGranted', '==', true),
     limit(60)
   );
   return onSnapshot(
@@ -696,6 +718,7 @@ export function subscribeSharedDecks(
     (snap) => {
       const items = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<SharedDeck, 'id'>) }))
+        .filter((d) => d.permissionGranted === true)
         .sort((a, b) => {
           const upvoteDiff = (b.upvotes ?? 0) - (a.upvotes ?? 0);
           if (upvoteDiff !== 0) return upvoteDiff;
