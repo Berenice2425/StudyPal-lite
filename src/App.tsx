@@ -233,9 +233,14 @@ function StudyPalShell() {
           <button
             type="button"
             onClick={() => selectTab('decks-notes')}
-            className="text-xl font-bold tracking-tight text-slate-900 text-left whitespace-nowrap"
+            className="inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900 text-left whitespace-nowrap cursor-pointer"
           >
-            StudyPal
+            <img
+              src="/studypal-icon.jpg"
+              alt="StudyPal icon"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs"
+            />
+            <span>StudyPal</span>
           </button>
 
           <nav aria-label="Primary Navigation" className="space-y-1.5">
@@ -285,9 +290,14 @@ function StudyPalShell() {
               <button
                 type="button"
                 onClick={() => selectTab('decks-notes')}
-                className="md:hidden text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+                className="md:hidden inline-flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                StudyPal
+                <img
+                  src="/studypal-icon.jpg"
+                  alt="StudyPal icon"
+                  className="w-7 h-7 rounded-md object-cover shrink-0 shadow-xs"
+                />
+                <span>StudyPal</span>
               </button>
               <span className="hidden md:inline text-sm font-medium text-slate-600 truncate">
                 {activeDeck

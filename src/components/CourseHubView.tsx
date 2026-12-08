@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Plus,
   Search,
+  Share2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -531,7 +532,7 @@ export function CourseHubView({
   };
 
   const handleShareStudyPal = async () => {
-    const shareUrl = 'https://pages.dev';
+    const shareUrl = 'https://studypal-lite.pages.dev/';
     const shareText =
       'Check out StudyPal! Upload your lecture notes, label your University, Course Code, Level & Semester, and share study kits across campuses.';
 
@@ -543,7 +544,7 @@ export function CourseHubView({
           url: shareUrl,
         });
         setActionStatus(
-          'Thanks for sharing StudyPal (https://pages.dev) with friends across campuses!'
+          'Shared StudyPal (https://studypal-lite.pages.dev/) with friends across campuses!'
         );
         return;
       } catch (err) {
@@ -582,7 +583,7 @@ export function CourseHubView({
 
     setActionStatus(
       copied
-        ? 'Link copied! Share https://pages.dev with friends in other schools so more courses appear here.'
+        ? 'Link copied! Share https://studypal-lite.pages.dev/ with friends in other schools so more courses appear here.'
         : `Share this link with friends across universities: ${shareUrl}`
     );
   };
@@ -696,13 +697,24 @@ export function CourseHubView({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleShareStudyPal()}
-            className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Share StudyPal with Friends 📲
-          </button>
+          <div className="flex flex-col items-start lg:items-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleShareStudyPal()}
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <img
+                src="/studypal-icon.jpg"
+                alt="StudyPal icon"
+                className="w-5 h-5 rounded object-cover shrink-0"
+              />
+              <span>Share StudyPal with Friends</span>
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+            </button>
+            <span className="text-[11px] font-mono-tabular text-slate-500">
+              https://studypal-lite.pages.dev/
+            </span>
+          </div>
         </div>
       )}
 
@@ -777,8 +789,17 @@ export function CourseHubView({
 
       {actionStatus && (
         <div className="flex items-center justify-between gap-3 p-3.5 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg">
-          <span>{actionStatus}</span>
-          <button type="button" onClick={() => setActionStatus(null)}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {actionStatus.includes('studypal-lite.pages.dev') && (
+              <img
+                src="/studypal-icon.jpg"
+                alt="StudyPal icon"
+                className="w-6 h-6 rounded-md object-cover shrink-0"
+              />
+            )}
+            <span className="break-words">{actionStatus}</span>
+          </div>
+          <button type="button" onClick={() => setActionStatus(null)} className="shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
