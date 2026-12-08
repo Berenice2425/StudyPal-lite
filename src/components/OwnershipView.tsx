@@ -220,10 +220,7 @@ export function OwnershipView({
                   <option value="GBP">GBP (£) — British Pound</option>
                 </select>
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs font-mono-tabular text-slate-500">
-                  Plan: {profile?.proTier ? 'StudyPal Pro' : 'Free Plan ($0)'}
-                </span>
+              <div className="flex items-center justify-end pt-1">
                 <button
                   type="submit"
                   disabled={saving}
@@ -245,54 +242,6 @@ export function OwnershipView({
           )}
         </section>
       </div>
-
-      {/* Student Plans & Features */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              StudyPal Plans &amp; Features
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Built for secondary school and university students—all core study tools are completely free.
-            </p>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50">
-                <th className="py-3 px-6">Plan</th>
-                <th className="py-3 px-6">Price</th>
-                <th className="py-3 px-6">What&apos;s Included</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-              <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Free Student Plan</td>
-                <td className="py-3.5 px-6 font-mono-tabular">$0 Forever</td>
-                <td className="py-3.5 px-6">
-                  Offline device storage, smart daily review, Cram Mode, study note &amp; Anki downloads, and shared Course Hub decks.
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">StudyPal Pro</td>
-                <td className="py-3.5 px-6 font-mono-tabular">$3.99 – $4.99 / mo</td>
-                <td className="py-3.5 px-6">
-                  Automatic cloud sync across devices, 500 smart study kits/month, audio lecture notes, and offline access.
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3.5 px-6 font-semibold text-slate-900">Q&amp;A / Bounties</td>
-                <td className="py-3.5 px-6 font-mono-tabular">100 ⭐ Starter</td>
-                <td className="py-3.5 px-6">
-                  Reward clear classmate explanations with Study Stars and celebrate top student helpers on the campus board.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }
