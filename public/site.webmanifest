@@ -1,7 +1,7 @@
 {
-  "name": "StudyPal — AI Study Companion & Course Hub",
+  "name": "StudyPal — Smart AI Study Companion & Flashcards",
   "short_name": "StudyPal",
-  "description": "Free AI study workspace with FSRS spaced repetition, Cram Mode, and peer Course Hubs.",
+  "description": "Turn your notes into smart flashcards, quizzes, and study guides in seconds. Study smarter, remember longer, and keep your notes private.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#dbeafe",
@@ -14,9 +14,9 @@
       "purpose": "any"
     },
     {
-      "src": "/studypal-icon.jpg",
-      "sizes": "1024x1024",
-      "type": "image/jpeg",
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     }
   ]

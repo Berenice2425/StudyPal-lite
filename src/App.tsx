@@ -278,6 +278,9 @@ function StudyPalShell() {
           <p className="px-3 text-[11px] text-slate-500">
             Saved Privately on This Device
           </p>
+          <p className="px-3 text-[11px] text-slate-500">
+            &copy; 2026 StudyPal. All rights reserved.
+          </p>
         </div>
       </aside>
 

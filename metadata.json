@@ -1,6 +1,6 @@
 {
   "name": "StudyPal",
-  "description": "Privacy-first open-source AI study companion with free FSRS spaced repetition, Cram Mode, and Peer Course Hubs.",
+  "description": "Turn your notes into smart flashcards, quizzes, and study guides in seconds. Study smarter, remember longer, and keep your notes private.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

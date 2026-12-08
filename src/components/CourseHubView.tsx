@@ -38,6 +38,7 @@ import {
 import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
 import { qualityCheckClient, getActiveGeminiApiKey } from '../lib/geminiBrowser.ts';
 import { toFriendlyError } from '../lib/friendlyErrors.ts';
+import { shareStudyPal } from '../lib/shareUtils.ts';
 import {
   COMMON_COURSES,
   LEVEL_FILTER_OPTIONS,
@@ -563,58 +564,21 @@ export function CourseHubView({
 
   const handleShareStudyPal = async () => {
     const shareUrl = 'https://studypal-lite.pages.dev/';
-    const shareText =
-      'Check out StudyPal! Upload your lecture notes, label your University, Course Code, Level & Semester, and share study kits across campuses.';
+    const result = await shareStudyPal(shareUrl);
 
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: 'StudyPal — Campus Course Hub',
-          text: shareText,
-          url: shareUrl,
-        });
-        setActionStatus(
-          'Shared StudyPal (https://studypal-lite.pages.dev/) with friends across campuses!'
-        );
-        return;
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') {
-          return;
-        }
-      }
+    if (result.method === 'aborted') {
+      return;
     }
 
-    const fullInvite = `${shareText} ${shareUrl}`;
-    let copied = false;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(fullInvite);
-        copied = true;
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (!copied && typeof document !== 'undefined') {
-      try {
-        const helper = document.createElement('textarea');
-        helper.value = fullInvite;
-        helper.setAttribute('readonly', '');
-        helper.style.position = 'fixed';
-        helper.style.opacity = '0';
-        document.body.appendChild(helper);
-        helper.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(helper);
-      } catch {
-        copied = false;
-      }
+    if (result.method === 'files' || result.method === 'webshare') {
+      setActionStatus(
+        `Shared StudyPal (${result.url}) with friends across campuses!`
+      );
+      return;
     }
 
     setActionStatus(
-      copied
-        ? 'Link copied! Share https://studypal-lite.pages.dev/ with friends in other schools so more courses appear here.'
-        : `Share this link with friends across universities: ${shareUrl}`
+      `Link copied! Share ${result.url} with friends in other schools so more courses appear here.`
     );
   };
 
@@ -723,9 +687,27 @@ export function CourseHubView({
                 , and tick the permission box.
               </p>
             </div>
-            <p className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 leading-relaxed">
-              Invite friends in other universities to upload and label their courses too—the more schools contribute, the more lectures everyone can access across campuses!
-            </p>
+            <div className="flex items-start gap-2.5 text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2.5 leading-relaxed">
+              <img
+                src="/logo.png"
+                alt="StudyPal logo"
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-md object-cover shrink-0 border border-sky-200 mt-0.5 shadow-2xs"
+              />
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold tracking-wide uppercase">
+                    StudyPal
+                  </span>
+                  <span className="text-[11px] font-semibold text-sky-950">
+                    Smart AI Study Companion &amp; Flashcards
+                  </span>
+                </div>
+                <p>
+                  Invite friends in other universities to upload and label their courses too—the more schools contribute, the more lectures everyone can access across campuses!
+                </p>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-col items-start lg:items-end gap-1.5 shrink-0">
@@ -735,8 +717,8 @@ export function CourseHubView({
               className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <img
-                src="/studypal-icon.jpg"
-                alt="StudyPal icon"
+                src="/logo.png"
+                alt="StudyPal badge"
                 referrerPolicy="no-referrer"
                 className="w-5 h-5 rounded object-cover shrink-0"
               />
@@ -821,16 +803,28 @@ export function CourseHubView({
 
       {actionStatus && (
         <div className="flex items-center justify-between gap-3 p-3.5 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             {actionStatus.includes('studypal-lite.pages.dev') && (
               <img
-                src="/studypal-icon.jpg"
-                alt="StudyPal icon"
+                src="/logo.png"
+                alt="StudyPal badge"
                 referrerPolicy="no-referrer"
-                className="w-6 h-6 rounded-md object-cover shrink-0"
+                className="w-9 h-9 rounded-lg object-cover shrink-0 border border-emerald-200 shadow-2xs"
               />
             )}
-            <span className="break-words">{actionStatus}</span>
+            <div className="space-y-0.5 min-w-0">
+              {actionStatus.includes('studypal-lite.pages.dev') && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold tracking-wide uppercase">
+                    StudyPal
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-950">
+                    Smart AI Study Companion &amp; Flashcards
+                  </span>
+                </div>
+              )}
+              <span className="block break-words">{actionStatus}</span>
+            </div>
           </div>
           <button type="button" onClick={() => setActionStatus(null)} className="shrink-0">
             <X className="w-4 h-4" />
