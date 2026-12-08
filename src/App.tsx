@@ -238,6 +238,7 @@ function StudyPalShell() {
             <img
               src="/studypal-icon.jpg"
               alt="StudyPal icon"
+              referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs"
             />
             <span>StudyPal</span>
@@ -295,6 +296,7 @@ function StudyPalShell() {
                 <img
                   src="/studypal-icon.jpg"
                   alt="StudyPal icon"
+                  referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-md object-cover shrink-0 shadow-xs"
                 />
                 <span>StudyPal</span>

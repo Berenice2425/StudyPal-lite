@@ -706,6 +706,7 @@ export function CourseHubView({
               <img
                 src="/studypal-icon.jpg"
                 alt="StudyPal icon"
+                referrerPolicy="no-referrer"
                 className="w-5 h-5 rounded object-cover shrink-0"
               />
               <span>Share StudyPal with Friends</span>
@@ -794,6 +795,7 @@ export function CourseHubView({
               <img
                 src="/studypal-icon.jpg"
                 alt="StudyPal icon"
+                referrerPolicy="no-referrer"
                 className="w-6 h-6 rounded-md object-cover shrink-0"
               />
             )}
