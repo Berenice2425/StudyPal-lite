@@ -38,6 +38,7 @@ export function exportDeckAsMarkdown(
     `title: "${deck.title.replace(/"/g, '\\"')}"`,
     `course: "${deck.courseCode}"`,
     `university: "${deck.university}"`,
+    ...(deck.level ? [`level: "${deck.level}"`] : []),
     `semester: "${deck.semester}"`,
     `exported_at: "${new Date().toISOString()}"`,
     '---',
@@ -189,11 +190,15 @@ export async function importStudyPalJsonFile(file: File): Promise<ImportedDeckRe
       university:
         typeof d.university === 'string' && d.university.trim()
           ? d.university.trim().slice(0, 120)
-          : 'Open Campus',
+          : 'Other / General',
+      level:
+        typeof d.level === 'string' && d.level.trim()
+          ? d.level.trim().slice(0, 24)
+          : undefined,
       semester:
         typeof d.semester === 'string' && d.semester.trim()
           ? d.semester.trim().slice(0, 40)
-          : 'Fall 2026',
+          : 'First Semester',
       markdownNotes: typeof d.markdownNotes === 'string' ? d.markdownNotes.slice(0, 30000) : '',
       examDate: typeof d.examDate === 'string' ? d.examDate : undefined,
       sourceType: 'notes',

@@ -58,11 +58,12 @@ service cloud.firestore {
 
     function isValidDeck(data) {
       return data.keys().hasAll(['ownerId', 'ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'upvotes', 'cardsCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'courseCode', 'level', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
         && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
         && data.courseCode is string && data.courseCode.size() >= 2 && data.courseCode.size() <= 24
+        && (!('level' in data) || (data.level is string && data.level.size() >= 2 && data.level.size() <= 24))
         && data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.markdownNotes is string && data.markdownNotes.size() <= 30000
@@ -80,12 +81,13 @@ service cloud.firestore {
 
     function isValidSharedDeck(data) {
       return data.keys().hasAll(['ownerId', 'ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'upvotes', 'cardsCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerName', 'university', 'department', 'course_code', 'level', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'permissionGranted', 'upvotes', 'cardsCount', 'forkedFromId', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
         && data.university is string && data.university.size() >= 1 && data.university.size() <= 120
         && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
         && data.course_code is string && data.course_code.size() >= 2 && data.course_code.size() <= 24
+        && (!('level' in data) || (data.level is string && data.level.size() >= 2 && data.level.size() <= 24))
         && data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.markdownNotes is string && data.markdownNotes.size() <= 30000
@@ -93,6 +95,7 @@ service cloud.firestore {
         && (data.cards.size() == 0 || data.cards[0] is map)
         && data.quiz is list && data.quiz.size() <= 40
         && (data.quiz.size() == 0 || data.quiz[0] is map)
+        && (!('permissionGranted' in data) || data.permissionGranted is bool)
         && data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 1000000
         && data.cardsCount is number && data.cardsCount >= 0 && data.cardsCount <= 100
         && (!('forkedFromId' in data) || isValidId(data.forkedFromId))
@@ -307,7 +310,7 @@ service cloud.firestore {
         && (
           (
             existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'courseCode', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'cardsCount', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'courseCode', 'level', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'isPublic', 'cardsCount', 'updatedAt'])
           )
           ||
           (
@@ -345,6 +348,8 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidSharedDeck(incoming())
         && incoming().ownerId == request.auth.uid
+        && ('level' in incoming())
+        && ('permissionGranted' in incoming()) && incoming().permissionGranted == true
         && incoming().upvotes == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -357,7 +362,8 @@ service cloud.firestore {
         && (
           (
             existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'department', 'course_code', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'cardsCount', 'updatedAt'])
+            && (!('permissionGranted' in incoming()) || incoming().permissionGranted == true)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'university', 'department', 'course_code', 'level', 'semester', 'title', 'markdownNotes', 'cards', 'quiz', 'cardsCount', 'permissionGranted', 'updatedAt'])
           )
           ||
           (

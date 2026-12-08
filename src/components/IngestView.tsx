@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { createEmptyCard } from 'ts-fsrs';
 import { localDb } from '../lib/db.ts';
+import { PUBLISH_LEVEL_OPTIONS, SEMESTER_OPTIONS } from '../lib/campusCatalog.ts';
 import {
   chunkExtractedPages,
   chunkPlainText,
@@ -74,7 +75,8 @@ export function IngestView({
   const [sourceTab, setSourceTab] = useState<SourceTab>('upload');
   const [courseCode, setCourseCode] = useState('');
   const [titleHint, setTitleHint] = useState('');
-  const [semester, setSemester] = useState('Fall 2026');
+  const [level, setLevel] = useState('100 Level');
+  const [semester, setSemester] = useState('First Semester');
   const [examDate, setExamDate] = useState('');
   const [studyMode, setStudyMode] = useState<StudyMode>('balanced');
 
@@ -777,8 +779,9 @@ export function IngestView({
         id: deckId,
         title: studyKit.title || `${finalCourseCode} Study Kit`,
         courseCode: finalCourseCode,
-        university: defaultUniversity || 'Open Campus',
-        semester: semester.trim() || 'Fall 2026',
+        university: defaultUniversity || 'Other / General',
+        level,
+        semester: semester.trim() || 'First Semester',
         markdownNotes: studyKit.markdown_guide || '',
         examDate: examDate ? new Date(`${examDate}T09:00:00`).toISOString() : undefined,
         sourceType: sourceTab === 'audio' ? 'audio' : uploadedFileKind === 'pdf' ? 'pdf' : 'notes',
@@ -841,8 +844,9 @@ export function IngestView({
         id: deckId,
         title: fallbackKit.title,
         courseCode: finalCourseCode,
-        university: defaultUniversity || 'Open Campus',
-        semester: semester.trim() || 'Fall 2026',
+        university: defaultUniversity || 'Other / General',
+        level,
+        semester: semester.trim() || 'First Semester',
         markdownNotes: fallbackKit.markdown_guide,
         examDate: examDate ? new Date(`${examDate}T09:00:00`).toISOString() : undefined,
         sourceType: sourceTab === 'audio' ? 'audio' : uploadedFileKind === 'pdf' ? 'pdf' : 'notes',
@@ -1224,7 +1228,7 @@ export function IngestView({
           )}
 
           {/* Optional Metadata */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t border-slate-100">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Course Code (optional)
@@ -1234,7 +1238,7 @@ export function IngestView({
                 maxLength={24}
                 value={courseCode}
                 onChange={(e) => setCourseCode(e.target.value)}
-                placeholder="Auto-suggested (e.g. BIO-101)"
+                placeholder="e.g. GNS 101"
                 className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
               />
             </div>
@@ -1253,15 +1257,35 @@ export function IngestView({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
+                Year / Level
+              </label>
+              <select
+                value={level}
+                onChange={(e) => setLevel(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              >
+                {PUBLISH_LEVEL_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Semester
               </label>
-              <input
-                type="text"
-                maxLength={40}
+              <select
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-              />
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              >
+                {SEMESTER_OPTIONS.map((sem) => (
+                  <option key={sem} value={sem}>
+                    {sem}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">

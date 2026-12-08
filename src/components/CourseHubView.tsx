@@ -36,6 +36,15 @@ import {
 import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
 import { qualityCheckClient, getActiveGeminiApiKey } from '../lib/geminiBrowser.ts';
 import { toFriendlyError } from '../lib/friendlyErrors.ts';
+import {
+  COMMON_COURSES,
+  LEVEL_FILTER_OPTIONS,
+  NIGERIAN_UNIVERSITIES,
+  SEMESTER_OPTIONS,
+  normalizeCourseCodeKey,
+  normalizeLevelKey,
+  normalizeSemesterValue,
+} from '../lib/campusCatalog.ts';
 
 interface CourseHubViewProps {
   mode: 'decks' | 'bounties';
@@ -88,6 +97,8 @@ export function CourseHubView({
   const [search, setSearch] = useState('');
   const [universityFilter, setUniversityFilter] = useState('ALL');
   const [courseFilter, setCourseFilter] = useState('ALL');
+  const [levelFilter, setLevelFilter] = useState('ALL');
+  const [semesterFilter, setSemesterFilter] = useState('ALL');
 
   useEffect(() => {
     setSection(mode);
@@ -108,8 +119,8 @@ export function CourseHubView({
 
   // Ask Question Form
   const [showAskModal, setShowAskModal] = useState(false);
-  const [qUniversity, setQUniversity] = useState(userUniversity || 'Open Campus');
-  const [qCourse, setQCourse] = useState('CSC-201');
+  const [qUniversity, setQUniversity] = useState(userUniversity || 'Other / General');
+  const [qCourse, setQCourse] = useState('GNS 101');
   const [qTitle, setQTitle] = useState('');
   const [qBody, setQBody] = useState('');
   const [qStarReward, setQStarReward] = useState<number>(10);
@@ -207,31 +218,65 @@ export function CourseHubView({
   }, [selectedQuestion?.id]);
 
   const universities = useMemo(() => {
-    return ['ALL', ...Array.from(new Set(sharedDecks.map((d) => d.university))).sort()];
+    const baseWithoutOther = NIGERIAN_UNIVERSITIES.filter((u) => u !== 'Other / General');
+    const seen = new Set(NIGERIAN_UNIVERSITIES.map((u) => u.toLowerCase()));
+    const customSchools: string[] = [];
+
+    for (const deck of sharedDecks) {
+      const uni = deck.university?.trim();
+      if (!uni) continue;
+      const key = uni.toLowerCase();
+      if (key === 'all' || key === 'open campus' || seen.has(key)) continue;
+      seen.add(key);
+      customSchools.push(uni);
+    }
+
+    customSchools.sort((a, b) => a.localeCompare(b));
+    return ['ALL', ...baseWithoutOther, ...customSchools, 'Other / General'];
   }, [sharedDecks]);
 
   const hubCourses = useMemo(() => {
-    return [
-      'ALL',
-      ...Array.from(new Set(sharedDecks.map((d) => d.course_code.toUpperCase()))).sort(),
-    ];
+    const seen = new Set(COMMON_COURSES.map((c) => normalizeCourseCodeKey(c)));
+    const customCourses: string[] = [];
+
+    for (const deck of sharedDecks) {
+      const code = deck.course_code?.trim().toUpperCase();
+      if (!code) continue;
+      const key = normalizeCourseCodeKey(code);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      customCourses.push(code);
+    }
+
+    customCourses.sort((a, b) => a.localeCompare(b));
+    return ['ALL', ...COMMON_COURSES, ...customCourses];
   }, [sharedDecks]);
 
   const filteredDecks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sharedDecks.filter((d) => {
-      const matchUni = universityFilter === 'ALL' || d.university === universityFilter;
+      const matchUni =
+        universityFilter === 'ALL' ||
+        d.university.trim().toLowerCase() === universityFilter.trim().toLowerCase();
       const matchCourse =
-        courseFilter === 'ALL' || d.course_code.toUpperCase() === courseFilter;
+        courseFilter === 'ALL' ||
+        normalizeCourseCodeKey(d.course_code) === normalizeCourseCodeKey(courseFilter);
+      const matchLevel =
+        levelFilter === 'ALL' || normalizeLevelKey(d.level) === levelFilter;
+      const matchSemester =
+        semesterFilter === 'ALL' ||
+        normalizeSemesterValue(d.semester) === semesterFilter;
       const matchQuery =
         !q ||
         d.title.toLowerCase().includes(q) ||
         d.course_code.toLowerCase().includes(q) ||
         d.university.toLowerCase().includes(q) ||
+        (d.level || '').toLowerCase().includes(q) ||
+        (d.semester || '').toLowerCase().includes(q) ||
         (d.department || '').toLowerCase().includes(q);
-      return matchUni && matchCourse && matchQuery;
+      return matchUni && matchCourse && matchLevel && matchSemester && matchQuery;
     });
-  }, [sharedDecks, search, universityFilter, courseFilter]);
+  }, [sharedDecks, search, universityFilter, courseFilter, levelFilter, semesterFilter]);
 
   const filteredQuestions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -253,6 +298,7 @@ export function CourseHubView({
       title: asFork ? `${sharedDeck.title} (Copy)` : sharedDeck.title,
       courseCode: sharedDeck.course_code,
       university: sharedDeck.university,
+      level: sharedDeck.level,
       semester: sharedDeck.semester,
       markdownNotes: sharedDeck.markdownNotes,
       sourceType: 'hub_import',
@@ -484,6 +530,63 @@ export function CourseHubView({
     }
   };
 
+  const handleShareStudyPal = async () => {
+    const shareUrl = 'https://pages.dev';
+    const shareText =
+      'Check out StudyPal! Upload your lecture notes, label your University, Course Code, Level & Semester, and share study kits across campuses.';
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'StudyPal — Campus Course Hub',
+          text: shareText,
+          url: shareUrl,
+        });
+        setActionStatus(
+          'Thanks for sharing StudyPal (https://pages.dev) with friends across campuses!'
+        );
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+
+    const fullInvite = `${shareText} ${shareUrl}`;
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(fullInvite);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const helper = document.createElement('textarea');
+        helper.value = fullInvite;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(helper);
+      } catch {
+        copied = false;
+      }
+    }
+
+    setActionStatus(
+      copied
+        ? 'Link copied! Share https://pages.dev with friends in other schools so more courses appear here.'
+        : `Share this link with friends across universities: ${shareUrl}`
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -572,7 +675,38 @@ export function CourseHubView({
         </div>
       )}
 
-      {/* Search & University / Course Filters (Course Hub) */}
+      {/* Student Guide & Invite Friends Banner (Course Hub) */}
+      {section === 'decks' && (
+        <div className="bg-white border border-blue-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+          <div className="space-y-2 max-w-3xl">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-slate-900">
+                How the Course Hub Works:
+              </h2>
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Upload your lecture notes, label them clearly with your{' '}
+                <strong className="font-semibold text-slate-900">
+                  University, Course Code, Year/Level, and Semester
+                </strong>
+                , and tick the permission box so they appear in your school&apos;s course list.
+              </p>
+            </div>
+            <p className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 leading-relaxed">
+              Invite friends in other universities to upload and label their courses too—the more schools contribute, the more lectures everyone can access across campuses!
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleShareStudyPal()}
+            className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Share StudyPal with Friends 📲
+          </button>
+        </div>
+      )}
+
+      {/* Search & University / Course / Level / Semester Filters (Course Hub) */}
       {section === 'decks' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-center">
           <div className="relative">
@@ -608,6 +742,32 @@ export function CourseHubView({
               {hubCourses.map((c) => (
                 <option key={c} value={c}>
                   {c === 'ALL' ? 'All Courses' : c}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by level"
+              value={levelFilter}
+              onChange={(e) => setLevelFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-700 min-h-[40px]"
+            >
+              <option value="ALL">All Levels</option>
+              {LEVEL_FILTER_OPTIONS.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {lvl}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by semester"
+              value={semesterFilter}
+              onChange={(e) => setSemesterFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-700 min-h-[40px]"
+            >
+              <option value="ALL">All Semesters</option>
+              {SEMESTER_OPTIONS.map((sem) => (
+                <option key={sem} value={sem}>
+                  {sem}
                 </option>
               ))}
             </select>
@@ -651,13 +811,30 @@ export function CourseHubView({
       {section === 'decks' && (
         <>
           {filteredDecks.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
               <h2 className="text-base font-semibold text-slate-900">
-                No shared course decks yet
+                {sharedDecks.length > 0
+                  ? 'No shared course decks match your filters'
+                  : 'No shared course decks yet'}
               </h2>
               <p className="text-sm text-slate-500 max-w-md mx-auto">
-                Open any deck in your library and choose &ldquo;Share to Course Hub&rdquo; under Save &amp; Sync to share it with classmates.
+                Open any deck in your library and choose &ldquo;Publish to Course Hub&rdquo; under Save &amp; Sync to share it with classmates across schools.
               </p>
+              {sharedDecks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setUniversityFilter('ALL');
+                    setCourseFilter('ALL');
+                    setLevelFilter('ALL');
+                    setSemesterFilter('ALL');
+                  }}
+                  className="inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -674,7 +851,8 @@ export function CourseHubView({
                           {deck.course_code}
                         </span>
                         <span className="truncate text-right">
-                          {deck.university} · {deck.semester}
+                          {deck.university}
+                          {deck.level ? ` · ${deck.level}` : ''} · {deck.semester}
                         </span>
                       </div>
                       <h3 className="text-base font-semibold text-slate-900 leading-snug">
@@ -734,8 +912,9 @@ export function CourseHubView({
                 <div className="p-5 border-b border-slate-200 flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs font-mono-tabular text-slate-500">
-                      {previewDeck.course_code} · {previewDeck.university} ·{' '}
-                      {previewDeck.department || 'General Studies'} · {previewDeck.cardsCount} cards
+                      {previewDeck.course_code} · {previewDeck.university}
+                      {previewDeck.level ? ` · ${previewDeck.level}` : ''} · {previewDeck.semester} ·{' '}
+                      {previewDeck.cardsCount} cards
                     </p>
                     <h2 className="text-lg font-bold text-slate-900 mt-0.5">
                       {previewDeck.title}

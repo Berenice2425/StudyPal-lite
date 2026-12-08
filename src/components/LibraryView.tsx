@@ -256,6 +256,12 @@ export function LibraryView({
                     {deck.title}
                   </h3>
 
+                  {(deck.level || deck.semester) && (
+                    <p className="text-xs text-slate-500 truncate">
+                      {[deck.level, deck.semester].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
                     <span className="inline-flex items-center gap-1 font-medium text-sky-700">
                       <Clock className="w-3.5 h-3.5" />

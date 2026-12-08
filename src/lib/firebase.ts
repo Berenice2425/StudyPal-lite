@@ -147,6 +147,7 @@ export interface CloudDeck {
   ownerName: string;
   university: string;
   courseCode: string;
+  level?: string;
   semester: string;
   title: string;
   markdownNotes: string;
@@ -167,11 +168,13 @@ export interface SharedDeck {
   university: string;
   department: string;
   course_code: string;
+  level?: string;
   semester: string;
   title: string;
   markdownNotes: string;
   cards: CloudCardPayload[];
   quiz: CloudQuizPayload[];
+  permissionGranted?: boolean;
   upvotes: number;
   cardsCount: number;
   forkedFromId?: string;
@@ -570,9 +573,10 @@ export async function syncDeckToCloud(
     if (existing.exists()) {
       await updateDoc(ref, {
         ownerName: clampStr(ownerName, 1, 80, 'Student'),
-        university: clampStr(deck.university, 1, 120, 'Open Campus'),
-        courseCode: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
-        semester: clampStr(deck.semester, 2, 40, 'Fall 2026'),
+        university: clampStr(deck.university, 1, 120, 'Other / General'),
+        courseCode: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GNS 101'),
+        ...(deck.level ? { level: clampStr(deck.level, 2, 24, '100 Level') } : {}),
+        semester: clampStr(deck.semester, 2, 40, 'First Semester'),
         title: clampStr(deck.title, 1, 140, 'Untitled Deck'),
         markdownNotes: deck.markdownNotes.slice(0, 30000),
         cards: boundedCards,
@@ -585,9 +589,10 @@ export async function syncDeckToCloud(
       const payload: Record<string, unknown> = {
         ownerId: user.uid,
         ownerName: clampStr(ownerName, 1, 80, 'Student'),
-        university: clampStr(deck.university, 1, 120, 'Open Campus'),
-        courseCode: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
-        semester: clampStr(deck.semester, 2, 40, 'Fall 2026'),
+        university: clampStr(deck.university, 1, 120, 'Other / General'),
+        courseCode: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GNS 101'),
+        ...(deck.level ? { level: clampStr(deck.level, 2, 24, '100 Level') } : {}),
+        semester: clampStr(deck.semester, 2, 40, 'First Semester'),
         title: clampStr(deck.title, 1, 140, 'Untitled Deck'),
         markdownNotes: deck.markdownNotes.slice(0, 30000),
         cards: boundedCards,
@@ -615,26 +620,34 @@ export async function publishDeckToCourseHub(
   department: string,
   deck: LocalDeck,
   cards: LocalCard[],
-  quiz: LocalQuizQuestion[]
+  quiz: LocalQuizQuestion[],
+  permissionGranted = false
 ): Promise<string> {
+  if (!permissionGranted) {
+    throw new Error('Please tick the permission checkbox before publishing to the Course Hub.');
+  }
   const deckId = sanitizeId(deck.syncedDeckId || `${user.uid.slice(0, 8)}-${deck.id}`);
   const path = `shared_decks/${deckId}`;
   const ref = doc(db, 'shared_decks', deckId);
   const { boundedCards, boundedQuiz } = buildBoundedDeckArrays(cards, quiz);
+  const cleanLevel = clampStr(deck.level || '100 Level', 2, 24, '100 Level');
+  const cleanSemester = clampStr(deck.semester || 'First Semester', 2, 40, 'First Semester');
 
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
       await updateDoc(ref, {
         ownerName: clampStr(ownerName, 1, 80, 'Student'),
-        university: clampStr(deck.university, 1, 120, 'Open Campus'),
+        university: clampStr(deck.university, 1, 120, 'Other / General'),
         department: clampStr(department, 1, 100, 'General Studies'),
-        course_code: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
-        semester: clampStr(deck.semester, 2, 40, 'Fall 2026'),
+        course_code: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GNS 101'),
+        level: cleanLevel,
+        semester: cleanSemester,
         title: clampStr(deck.title, 1, 140, 'Untitled Deck'),
         markdownNotes: deck.markdownNotes.slice(0, 30000),
         cards: boundedCards,
         quiz: boundedQuiz,
+        permissionGranted: true,
         cardsCount: boundedCards.length,
         updatedAt: serverTimestamp(),
       });
@@ -642,14 +655,16 @@ export async function publishDeckToCourseHub(
       const payload: Record<string, unknown> = {
         ownerId: user.uid,
         ownerName: clampStr(ownerName, 1, 80, 'Student'),
-        university: clampStr(deck.university, 1, 120, 'Open Campus'),
+        university: clampStr(deck.university, 1, 120, 'Other / General'),
         department: clampStr(department, 1, 100, 'General Studies'),
-        course_code: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GEN-101'),
-        semester: clampStr(deck.semester, 2, 40, 'Fall 2026'),
+        course_code: clampStr(deck.courseCode.toUpperCase(), 2, 24, 'GNS 101'),
+        level: cleanLevel,
+        semester: cleanSemester,
         title: clampStr(deck.title, 1, 140, 'Untitled Deck'),
         markdownNotes: deck.markdownNotes.slice(0, 30000),
         cards: boundedCards,
         quiz: boundedQuiz,
+        permissionGranted: true,
         upvotes: 0,
         cardsCount: boundedCards.length,
         createdAt: serverTimestamp(),

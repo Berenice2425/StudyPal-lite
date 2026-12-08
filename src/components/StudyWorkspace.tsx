@@ -42,6 +42,12 @@ import {
   importStudyPalJsonFile,
 } from '../lib/exportUtils.ts';
 import { publishDeckToCourseHub, syncDeckToCloud } from '../lib/firebase.ts';
+import {
+  NIGERIAN_UNIVERSITIES,
+  PUBLISH_LEVEL_OPTIONS,
+  SEMESTER_OPTIONS,
+  normalizeSemesterValue,
+} from '../lib/campusCatalog.ts';
 import { toFriendlyError } from '../lib/friendlyErrors.ts';
 import { InlineFormattedText, MarkdownRenderer } from './MarkdownRenderer.tsx';
 
@@ -110,6 +116,17 @@ export function StudyWorkspace({
   const [importingJson, setImportingJson] = useState(false);
   const [dismissedFallbackBanner, setDismissedFallbackBanner] = useState(false);
   const jsonImportInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Publish-to-Course-Hub Modal state
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [pubUniversitySelect, setPubUniversitySelect] = useState('');
+  const [pubCustomUniversity, setPubCustomUniversity] = useState('');
+  const [pubCourseCode, setPubCourseCode] = useState(deck.courseCode);
+  const [pubTitle, setPubTitle] = useState(deck.title);
+  const [pubLevel, setPubLevel] = useState(deck.level || '');
+  const [pubSemester, setPubSemester] = useState('');
+  const [pubPermission, setPubPermission] = useState(false);
+  const [publishModalError, setPublishModalError] = useState<string | null>(null);
 
   useEffect(() => {
     setNotesDraft(deck.markdownNotes);
@@ -351,18 +368,93 @@ export function StudyWorkspace({
     }
   };
 
-  const handlePublishToHub = async () => {
+  const openPublishModal = () => {
+    const rawUni =
+      deck.university && deck.university !== 'Open Campus'
+        ? deck.university
+        : userUniversity && userUniversity !== 'Open Campus'
+        ? userUniversity
+        : '';
+    if (!rawUni) {
+      setPubUniversitySelect('');
+      setPubCustomUniversity('');
+    } else if (NIGERIAN_UNIVERSITIES.includes(rawUni)) {
+      setPubUniversitySelect(rawUni);
+      setPubCustomUniversity('');
+    } else {
+      setPubUniversitySelect('__CUSTOM__');
+      setPubCustomUniversity(rawUni);
+    }
+
+    setPubCourseCode(deck.courseCode || '');
+    setPubTitle(deck.title || '');
+    setPubLevel(
+      deck.level && PUBLISH_LEVEL_OPTIONS.includes(deck.level) ? deck.level : ''
+    );
+    const normalizedSem = normalizeSemesterValue(deck.semester);
+    setPubSemester(SEMESTER_OPTIONS.includes(normalizedSem) ? normalizedSem : '');
+    setPubPermission(false);
+    setPublishModalError(null);
+    setShowPublishModal(true);
+  };
+
+  const handleConfirmPublishToHub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPublishModalError(null);
+
+    const resolvedUniversity =
+      pubUniversitySelect === '__CUSTOM__'
+        ? pubCustomUniversity.trim()
+        : pubUniversitySelect.trim();
+
+    if (!resolvedUniversity) {
+      setPublishModalError('Please select or enter your University / Institution.');
+      return;
+    }
+    const cleanCourseCode = pubCourseCode.trim().toUpperCase();
+    if (cleanCourseCode.length < 2) {
+      setPublishModalError('Please enter a valid Course Code (e.g., GNS 101).');
+      return;
+    }
+    const cleanTitle = pubTitle.trim();
+    if (!cleanTitle) {
+      setPublishModalError('Please enter a Course / Deck Title (e.g., GNS 101 - Use of English).');
+      return;
+    }
+    if (!pubLevel) {
+      setPublishModalError('Please select your Year / Level.');
+      return;
+    }
+    if (!pubSemester) {
+      setPublishModalError('Please select the Semester.');
+      return;
+    }
+    if (!pubPermission) {
+      setPublishModalError(
+        'Please tick the permission checkbox above before publishing to the Course Hub.'
+      );
+      return;
+    }
+
     if (!user) {
+      setPublishModalError('Sign in with Google to publish this study deck to the Course Hub.');
       onRequestSignIn();
       return;
     }
+
     setSyncingAction('hub');
     setSyncMessage(null);
     setSyncError(null);
     try {
+      const updatedAt = new Date().toISOString();
       const deckToPublish: LocalDeck = {
         ...deck,
-        university: deck.university || userUniversity || 'Open Campus',
+        university: resolvedUniversity,
+        courseCode: cleanCourseCode,
+        title: cleanTitle,
+        level: pubLevel,
+        semester: pubSemester,
+        updatedAt,
       };
       const sharedId = await publishDeckToCourseHub(
         user,
@@ -370,18 +462,27 @@ export function StudyWorkspace({
         userDepartment || 'General Studies',
         deckToPublish,
         cards,
-        quizzes
+        quizzes,
+        true
       );
       await localDb.decks.update(deck.id, {
+        university: resolvedUniversity,
+        courseCode: cleanCourseCode,
+        title: cleanTitle,
+        level: pubLevel,
+        semester: pubSemester,
         syncedDeckId: sharedId,
-        updatedAt: new Date().toISOString(),
+        updatedAt,
       });
       await onRefresh();
+      setShowPublishModal(false);
       setSyncMessage(
-        `Shared ${deckToPublish.courseCode} deck on Course Hub (${deckToPublish.university}).`
+        `Published ${cleanCourseCode} (${pubLevel} · ${pubSemester}) to Course Hub under ${resolvedUniversity}!`
       );
     } catch (err) {
-      setSyncError(toFriendlyError(err, "Couldn't share right now—please sign in and try again."));
+      setPublishModalError(
+        toFriendlyError(err, "Couldn't publish right now—please sign in and try again.")
+      );
     } finally {
       setSyncingAction(null);
     }
@@ -476,7 +577,8 @@ export function StudyWorkspace({
                 {deck.title}
               </h1>
               <span className="text-xs font-mono-tabular text-slate-500">
-                {deck.courseCode} · {deck.semester} · {cards.length} cards
+                {deck.courseCode}
+                {deck.level ? ` · ${deck.level}` : ''} · {deck.semester} · {cards.length} cards
               </span>
             </div>
           </div>
@@ -620,7 +722,7 @@ export function StudyWorkspace({
             </div>
             <div>
               <p className="text-[11px] font-medium text-slate-500">
-                {memoryMode === 'cram' ? 'Priority Weak (Again/Hard)' : 'Learning'}
+                {memoryMode === 'cram' ? 'Priority Weak (Forgot/Hard)' : 'Learning'}
               </p>
               <p className="text-lg font-bold font-mono-tabular text-amber-700">
                 {memoryMode === 'cram'
@@ -781,7 +883,7 @@ export function StudyWorkspace({
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="font-semibold text-amber-700">
-                        Priority ({cramRatings[activeCard.id] === 'again' ? 'Again' : 'Hard'})
+                        Priority ({cramRatings[activeCard.id] === 'again' ? 'Forgot' : 'Hard'})
                       </span>
                     </>
                   )}
@@ -844,38 +946,43 @@ export function StudyWorkspace({
 
               {/* FSRS / Cram Rating Controls */}
               {flipped ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {ratingPreviews.map((item, idx) => {
-                    const styleMap: Record<typeof item.label, string> = {
-                      Again: 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100',
-                      Hard: 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100',
-                      Good: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
-                      Easy: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
-                    };
-                    const subText =
-                      memoryMode === 'cram'
-                        ? item.label === 'Again'
-                          ? 'Re-queue (High)'
-                          : item.label === 'Hard'
-                          ? 'Re-queue (Med)'
-                          : 'Master in Drill'
-                        : `Next: ${item.intervalText}`;
+                <div className="space-y-2.5">
+                  <p className="text-xs font-medium text-slate-600 text-center">
+                    How well did you remember this?
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {ratingPreviews.map((item, idx) => {
+                      const styleMap: Record<typeof item.label, string> = {
+                        Forgot: 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100',
+                        Hard: 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100',
+                        Good: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100',
+                        Easy: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+                      };
+                      const subText =
+                        memoryMode === 'cram'
+                          ? item.label === 'Forgot'
+                            ? 'Re-queue (High)'
+                            : item.label === 'Hard'
+                            ? 'Re-queue (Med)'
+                            : 'Master in Drill'
+                          : `Next: ${item.intervalText}`;
 
-                    return (
-                      <button
-                        key={item.label}
-                        type="button"
-                        onClick={() => void handleRateCard(item.grade)}
-                        className={`border rounded-lg px-4 py-3 text-left transition-colors min-h-[44px] ${styleMap[item.label]}`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold">{item.label}</span>
-                          <span className="text-[11px] font-mono-tabular opacity-70">{idx + 1}</span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-mono-tabular opacity-85">{subText}</p>
-                      </button>
-                    );
-                  })}
+                      return (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() => void handleRateCard(item.grade)}
+                          className={`border rounded-lg px-4 py-3 text-left transition-colors min-h-[44px] ${styleMap[item.label]}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-semibold">{item.label}</span>
+                            <span className="text-[11px] font-mono-tabular opacity-70">{idx + 1}</span>
+                          </div>
+                          <p className="mt-0.5 text-xs font-mono-tabular opacity-85">{subText}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : (
                 <div className="flex justify-center">
@@ -1219,11 +1326,11 @@ export function StudyWorkspace({
               <button
                 type="button"
                 disabled={syncingAction !== null}
-                onClick={() => void handlePublishToHub()}
-                className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap"
+                onClick={openPublishModal}
+                className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <Globe className="w-3.5 h-3.5" />
-                {syncingAction === 'hub' ? 'Sharing...' : 'Share to Course Hub'}
+                {syncingAction === 'hub' ? 'Publishing...' : 'Publish to Course Hub'}
               </button>
               <button
                 type="button"
@@ -1248,6 +1355,182 @@ export function StudyWorkspace({
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Publish to Course Hub Modal */}
+      {showPublishModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => void handleConfirmPublishToHub(e)}
+            className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-sky-600" />
+                <h2 className="text-base font-bold text-slate-900">Publish to Course Hub</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPublishModal(false)}
+                aria-label="Close publish dialog"
+                className="p-1 text-slate-400 hover:text-slate-900 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-start gap-2 text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg p-3">
+              <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Label your course clearly by University, Level, and Semester so it appears properly in the Course Hub search list!
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                University / Institution <span className="text-red-600">*</span>
+              </label>
+              <select
+                required
+                value={pubUniversitySelect}
+                onChange={(e) => setPubUniversitySelect(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              >
+                <option value="">Select University / Institution...</option>
+                {NIGERIAN_UNIVERSITIES.map((uni) => (
+                  <option key={uni} value={uni}>
+                    {uni}
+                  </option>
+                ))}
+                <option value="__CUSTOM__">Other School (Type Name)</option>
+              </select>
+
+              {pubUniversitySelect === '__CUSTOM__' && (
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={pubCustomUniversity}
+                  onChange={(e) => setPubCustomUniversity(e.target.value)}
+                  placeholder="Enter school name (e.g. UNICAL, DELSU, KWASU)"
+                  className="mt-2 w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Course Code <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={24}
+                  value={pubCourseCode}
+                  onChange={(e) => setPubCourseCode(e.target.value)}
+                  placeholder="e.g. GNS 101"
+                  className="w-full px-3 py-2 text-sm font-mono-tabular uppercase border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Course Title <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={pubTitle}
+                  onChange={(e) => setPubTitle(e.target.value)}
+                  placeholder="e.g. GNS 101 - Use of English"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Year / Level <span className="text-red-600">*</span>
+                </label>
+                <select
+                  required
+                  value={pubLevel}
+                  onChange={(e) => setPubLevel(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                >
+                  <option value="">Select Level...</option>
+                  {PUBLISH_LEVEL_OPTIONS.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Semester <span className="text-red-600">*</span>
+                </label>
+                <select
+                  required
+                  value={pubSemester}
+                  onChange={(e) => setPubSemester(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                >
+                  <option value="">Select Semester...</option>
+                  {SEMESTER_OPTIONS.map((sem) => (
+                    <option key={sem} value={sem}>
+                      {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 p-3.5 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pubPermission}
+                onChange={(e) => setPubPermission(e.target.checked)}
+                required
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 shrink-0"
+              />
+              <span className="text-xs text-slate-700 leading-relaxed">
+                I grant permission for this study deck to be shared publicly in the Course Hub so other students can view and save it offline.
+              </span>
+            </label>
+
+            {publishModalError && (
+              <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 break-words">
+                {publishModalError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowPublishModal(false)}
+                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!pubPermission || syncingAction === 'hub'}
+                className="inline-flex items-center gap-2 px-4 min-h-[40px] text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                {syncingAction === 'hub'
+                  ? 'Publishing...'
+                  : user
+                  ? 'Publish to Course Hub'
+                  : 'Sign In & Publish'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

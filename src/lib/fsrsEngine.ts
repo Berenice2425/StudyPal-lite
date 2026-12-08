@@ -11,7 +11,7 @@ export type { Grade, FsrsCard };
 
 export interface RatingPreview {
   grade: Grade;
-  label: 'Again' | 'Hard' | 'Good' | 'Easy';
+  label: 'Forgot' | 'Hard' | 'Good' | 'Easy';
   intervalText: string;
   nextDue: Date;
 }
@@ -34,7 +34,7 @@ export function previewCardRatings(rawCard: FsrsCard, now = new Date()): RatingP
   const recordLog: RecordLog = scheduler.repeat(card, now);
 
   const items: Array<{ grade: Grade; label: RatingPreview['label'] }> = [
-    { grade: Rating.Again, label: 'Again' },
+    { grade: Rating.Again, label: 'Forgot' },
     { grade: Rating.Hard, label: 'Hard' },
     { grade: Rating.Good, label: 'Good' },
     { grade: Rating.Easy, label: 'Easy' },

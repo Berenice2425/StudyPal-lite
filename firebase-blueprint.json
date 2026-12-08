@@ -82,6 +82,11 @@
           "minLength": 2,
           "maxLength": 24
         },
+        "level": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
         "semester": {
           "type": "string",
           "minLength": 2,
@@ -156,6 +161,11 @@
           "minLength": 2,
           "maxLength": 24
         },
+        "level": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
         "semester": {
           "type": "string",
           "minLength": 2,
@@ -175,6 +185,9 @@
         },
         "quiz": {
           "type": "array"
+        },
+        "permissionGranted": {
+          "type": "boolean"
         },
         "upvotes": {
           "type": "number"
