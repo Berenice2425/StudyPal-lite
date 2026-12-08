@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   Cloud,
@@ -87,6 +88,7 @@ export function StudyWorkspace({
   );
   const [activeTab, setActiveTab] = useState<StudyTab>('flashcards');
   const [flipped, setFlipped] = useState(false);
+  const [cardOffset, setCardOffset] = useState(0);
 
   // Cram drill priority state (<72h Exam Countdown)
   const [cramRatings, setCramRatings] = useState<Record<string, CramSessionRating>>({});
@@ -141,6 +143,7 @@ export function StudyWorkspace({
     setRecentCramCardId(null);
     setSelectedAnswers({});
     setFlipped(false);
+    setCardOffset(0);
   }, [deck.id]);
 
   const masteryStats = useMemo(() => getDeckMasteryStats(cards), [cards]);
@@ -154,7 +157,20 @@ export function StudyWorkspace({
   }, [cards, cramRatings, cramMasteredIds, recentCramCardId]);
 
   const queue = memoryMode === 'semester' ? semesterQueue : cramQueue;
-  const activeCard = queue[0];
+  const safeCardIndex = queue.length > 0 ? cardOffset % queue.length : 0;
+  const activeCard = queue[safeCardIndex];
+
+  const handlePrevCard = useCallback(() => {
+    if (queue.length <= 1) return;
+    setFlipped(false);
+    setCardOffset((safeCardIndex - 1 + queue.length) % queue.length);
+  }, [queue.length, safeCardIndex]);
+
+  const handleNextCard = useCallback(() => {
+    if (queue.length <= 1) return;
+    setFlipped(false);
+    setCardOffset((safeCardIndex + 1) % queue.length);
+  }, [queue.length, safeCardIndex]);
 
   const ratingPreviews = useMemo(() => {
     if (!activeCard) return [];
@@ -197,6 +213,9 @@ export function StudyWorkspace({
         }
       }
 
+      if (memoryMode === 'cram') {
+        setCardOffset(0);
+      }
       setFlipped(false);
       await onRefresh();
     },
@@ -211,6 +230,12 @@ export function StudyWorkspace({
       if (e.code === 'Space') {
         e.preventDefault();
         setFlipped((f) => !f);
+      } else if (flipped && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrevCard();
+      } else if (flipped && e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleNextCard();
       } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
         const preview = ratingPreviews[idx];
@@ -221,7 +246,16 @@ export function StudyWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, activeCard, flipped, ratingPreviews, handleRateCard, showAddCard]);
+  }, [
+    activeTab,
+    activeCard,
+    flipped,
+    ratingPreviews,
+    handleRateCard,
+    handlePrevCard,
+    handleNextCard,
+    showAddCard,
+  ]);
 
   const handleExamDateChange = async (dateVal: string) => {
     const iso = dateVal ? new Date(`${dateVal}T09:00:00`).toISOString() : undefined;
@@ -241,6 +275,7 @@ export function StudyWorkspace({
   const handleToggleExamCountdown = async () => {
     const turningOn = memoryMode !== 'cram';
     setFlipped(false);
+    setCardOffset(0);
     if (turningOn) {
       setMemoryMode('cram');
       // If exam date is not yet within 72h, set a 48h exam countdown marker locally
@@ -262,6 +297,7 @@ export function StudyWorkspace({
     setCramMasteredIds(new Set());
     setRecentCramCardId(null);
     setFlipped(false);
+    setCardOffset(0);
   };
 
   const insertMarkdownSnippet = (before: string, after = '') => {
@@ -889,6 +925,7 @@ export function StudyWorkspace({
                   )}
                 </div>
                 <span className="font-mono-tabular">
+                  Card {safeCardIndex + 1} of {queue.length} ·{' '}
                   {memoryMode === 'cram'
                     ? `${cramQueue.length} left to master`
                     : `${semesterQueue.length} due now`}
@@ -983,13 +1020,33 @@ export function StudyWorkspace({
                       );
                     })}
                   </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={handlePrevCard}
+                      disabled={queue.length <= 1}
+                      className="inline-flex items-center gap-1.5 px-5 min-h-[40px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextCard}
+                      disabled={queue.length <= 1}
+                      className="inline-flex items-center gap-1.5 px-5 min-h-[40px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Next
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex justify-center">
                   <button
                     type="button"
                     onClick={() => setFlipped(true)}
-                    className="px-6 min-h-[44px] text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+                    className="px-6 min-h-[44px] text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Reveal Answer
                   </button>
