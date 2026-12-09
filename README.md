@@ -36,6 +36,18 @@
 * **Backend & Hosting:** Firebase Authentication, Cloud Firestore, Cloudflare Pages
 
 ---
+## 🧑‍💻 Run It Locally
+
+```bash
+npm ci            # install exactly what the lockfile pins
+npm run dev       # start the app
+npm run lint      # type-check
+npm test          # unit tests (offline study engine)
+npm run build     # production build
+```
+
+Every pull request runs the same checks in GitHub Actions (`.github/workflows/ci.yml`).
+
 ## 🤝 Contributing
 
 Contributions from students, designers, and developers are warmly welcomed! Check out [CONTRIBUTING.md](./CONTRIBUTING.md) for setup instructions and pull request guidelines.
