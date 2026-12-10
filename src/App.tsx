@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   FileUp,
@@ -11,13 +11,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { CourseHubView } from './components/CourseHubView.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { IngestView } from './components/IngestView.tsx';
 import { LibraryView } from './components/LibraryView.tsx';
-import { OwnershipView } from './components/OwnershipView.tsx';
-import { SettingsModal } from './components/SettingsModal.tsx';
-import { StudyWorkspace } from './components/StudyWorkspace.tsx';
 import {
   ensureStarterDecks,
   localDb,
@@ -36,6 +31,15 @@ import {
 
 import { toFriendlyError } from './lib/friendlyErrors.ts';
 import { getActiveGeminiApiKey } from './lib/geminiBrowser.ts';
+
+// Heavy screens load on demand: the PDF reader, Course Hub and study workspace are not needed
+// to open the app, and students on mobile data should not download them up front.
+const IngestView = lazy(() => import('./components/IngestView.tsx').then((m) => ({ default: m.IngestView })));
+const StudyWorkspace = lazy(() => import('./components/StudyWorkspace.tsx').then((m) => ({ default: m.StudyWorkspace })));
+const CourseHubView = lazy(() => import('./components/CourseHubView.tsx').then((m) => ({ default: m.CourseHubView })));
+const OwnershipView = lazy(() => import('./components/OwnershipView.tsx').then((m) => ({ default: m.OwnershipView })));
+const SettingsModal = lazy(() => import('./components/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal })));
+const ScreenLoading = () => <div className="h-44 bg-white border border-slate-200 rounded-xl animate-pulse" aria-label="Loading" />;
 
 type PrimaryTab = 'study-kit' | 'decks-notes' | 'course-hub' | 'qa-bounties';
 
@@ -397,6 +401,7 @@ function StudyPalShell() {
 
         {/* Active Workspace Viewport */}
         <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+          <Suspense fallback={<ScreenLoading />}>
           {loadingLocal ? (
             <div className="space-y-4">
               <div className="h-8 w-56 bg-slate-200 rounded animate-pulse" />
@@ -486,6 +491,7 @@ function StudyPalShell() {
               }}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -529,6 +535,7 @@ function StudyPalShell() {
               </button>
             </div>
             <div className="p-5 overflow-y-auto">
+              <Suspense fallback={<ScreenLoading />}>
               <OwnershipView
                 decks={decks}
                 cards={cards}
@@ -550,16 +557,19 @@ function StudyPalShell() {
                 }
                 onRequestSignIn={() => void handleSignIn()}
               />
+              </Suspense>
             </div>
           </div>
         </div>
       )}
 
       {showSettingsModal && (
+        <Suspense fallback={null}>
         <SettingsModal
           onClose={() => setShowSettingsModal(false)}
           onKeyUpdated={() => setHasApiKey(Boolean(getActiveGeminiApiKey()))}
         />
+        </Suspense>
       )}
     </div>
   );

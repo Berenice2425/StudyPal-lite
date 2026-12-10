@@ -5,6 +5,32 @@ import type {
   StudyMode,
 } from '../shared/schemas';
 
+const TOPIC_STOPWORDS = new Set(('the a an and or of to in on for with by from as at is are was were be been being this that these those it its into than then which who whom whose what when where why how can will would should could may might also such other more most some any each many much very their there they them we our you your he she his her not only both either neither between during over under about after before while because process energy').split(' '));
+const PRONOUN_START = /^(it|this|these|those|they|there|we|you|he|she|in|on|at|for|when|while|if|as)\b/i;
+const titleCase = (t: string) => t.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+/** "Photosynthesis is the process..." -> "Photosynthesis"; "The Calvin cycle occurs..." -> "Calvin Cycle". */
+function subjectOfSentence(sentence: string): string | null {
+  const clean = sentence.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
+  const m = clean.match(/^(.{3,60}?)\s+(is|are|was|were|refers to|means|describes|involves|occurs|takes place|consists of|can be defined as)\b/i);
+  if (!m) return null;
+  const subject = m[1].replace(/^(the|a|an)\s+/i, '').replace(/[,:;]+$/, '').trim();
+  const words = subject.split(/\s+/);
+  if (PRONOUN_START.test(subject) || words.length > 6 || subject.length < 3) return null;
+  return titleCase(subject);
+}
+
+/** Most repeated meaningful word (5+ letters) in the text, as a fallback topic. */
+function dominantTerm(text: string): string | null {
+  const counts = new Map<string, number>();
+  for (const w of text.toLowerCase().match(/[a-z][a-z-]{4,}/g) || []) {
+    if (TOPIC_STOPWORDS.has(w)) continue;
+    counts.set(w, (counts.get(w) || 0) + 1);
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] >= 2 ? titleCase(best[0]) : null;
+}
+
 interface CleanedSegment {
   pageNumber: number;
   topic: string;
@@ -152,16 +178,9 @@ function buildCleanedSegments(chunks: { pageNumber: number; text: string }[]): C
       } else if (firstCandidate.length <= 58 && !/[.!?]$/.test(firstCandidate)) {
         topic = firstCandidate.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
       } else {
-        const topicWords = firstCandidate
-          .replace(/^#+\s*/, '')
-          .replace(/\*\*/g, '')
-          .split(/\s+/)
-          .slice(0, 5)
-          .join(' ')
-          .replace(/[,:;.\-]+$/, '');
-        if (topicWords.length >= 5) {
-          topic = topicWords;
-        }
+        // Plain prose: "Photosynthesis is the process by which..." names its subject before the verb.
+        // Use that, or the most repeated key term, rather than the first five words of a sentence.
+        topic = subjectOfSentence(firstCandidate) || dominantTerm(rawLines.join(' ') || text) || topic;
       }
     }
 
