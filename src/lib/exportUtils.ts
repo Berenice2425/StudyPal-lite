@@ -72,6 +72,24 @@ export function exportDeckAsMarkdown(
   triggerDownload(`${slugify(deck.title)}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
 }
 
+export function buildDeckCsv(
+  cards: Pick<LocalCard, 'front' | 'back' | 'sourceReference' | 'sourcePage'>[]
+): string {
+  const field = (value: string) => {
+    // Imported cards can start with formula markers. Keep them as text in Excel.
+    const text = /^\s*[=+@\-＝＋＠－]/u.test(value) ? `\t${value}` : value;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const rows = cards.map((card) =>
+    [card.front, card.back, card.sourceReference || `Slide ${card.sourcePage}`].map(field).join(',')
+  );
+  return ['Front,Back,Source Reference', ...rows].join('\r\n') + '\r\n';
+}
+
+export function exportDeckAsCsv(deck: LocalDeck, cards: LocalCard[]) {
+  triggerDownload(`${slugify(deck.title)}.csv`, '\uFEFF' + buildDeckCsv(cards), 'text/csv;charset=utf-8');
+}
+
 export function exportDeckAsAnkiTsv(deck: LocalDeck, cards: LocalCard[]) {
   const sanitize = (str: string) => str.replace(/[\t\r\n]+/g, ' ').trim();
   const rows = cards.map(

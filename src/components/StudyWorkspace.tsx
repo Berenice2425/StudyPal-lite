@@ -39,6 +39,7 @@ import {
 } from '../lib/fsrsEngine.ts';
 import {
   exportDeckAsAnkiTsv,
+  exportDeckAsCsv,
   exportDeckAsMarkdown,
   exportSingleDeckAsJson,
   importStudyPalJsonFile,
@@ -724,8 +725,8 @@ export function StudyWorkspace({
         </div>
 
         {/* Sub-navigation Tabs */}
-        <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-4">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap min-w-0 items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {(
               [
                 {
@@ -753,14 +754,25 @@ export function StudyWorkspace({
           </div>
 
           {activeTab === 'flashcards' && (
-            <button
-              type="button"
-              onClick={() => setShowAddCard((s) => !s)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Card
-            </button>
+            <div className="flex flex-wrap sm:shrink-0 gap-2">
+              <button
+                type="button"
+                disabled={cards.length === 0}
+                onClick={() => exportDeckAsCsv(deck, cards)}
+                className="inline-flex items-center gap-1.5 px-3 min-h-9 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddCard((s) => !s)}
+                className="inline-flex items-center gap-1.5 px-3 min-h-9 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Card
+              </button>
+            </div>
           )}
         </div>
       </div>
